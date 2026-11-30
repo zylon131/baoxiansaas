@@ -50,6 +50,17 @@ th { background: #f7f8fa; color: var(--ink-muted); }
 td.actions { white-space: nowrap; }
 td.actions button { margin-right: 8px; }
 .mono { font-family: Consolas, monospace; }
+.work-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.work-actions > input, .work-actions > select { width: auto; max-width: 100%; }
+.work-task-list { display: grid; gap: 8px; margin: 12px 0; padding: 0; list-style: none; }
+.work-task-list button { width: 100%; text-align: left; display: grid; gap: 4px; }
+.work-definition { display: grid; grid-template-columns: minmax(72px, auto) 1fr; gap: 8px 12px; margin: 12px 0; }
+.work-definition dt { color: var(--ink-muted); }
+.work-definition dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.task-detail p.mono { overflow-wrap: anywhere; }
+.panel + .van-button { margin-top: 16px; }
+.panel h2 + form { margin-top: 12px; }
+textarea { width: 100%; min-height: 44px; resize: vertical; font: inherit; border: 1px solid #c9cdd4; border-radius: 4px; padding: 8px 12px; }
 @media (max-width: 640px) {
   .login-panel, .topbar, .workspace { padding: 16px; }
   .login-page { place-items: start center; padding-top: 48px; }

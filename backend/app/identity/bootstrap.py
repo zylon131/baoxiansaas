@@ -1,6 +1,7 @@
 """Arm the first administrator and enroll authenticator seeds from controlled input."""
 
 import argparse
+import json
 import os
 import re
 from uuid import uuid4
@@ -11,6 +12,7 @@ from sqlalchemy import create_engine
 
 from app.db import execute, one
 from app.identity.auth import PASSWORDS
+from app.security.fields import AUTH_SCOPE, configured_fields
 
 
 def enroll(db, account: dict, ciphertext: bytes, action: str):
@@ -39,8 +41,7 @@ def main():
     if not re.fullmatch(r"[A-Z2-7]{32}", seed):
         parser.error("Authenticator seed must be 32 base32 characters.")
     pyotp.TOTP(seed).now()
-    cipher = Fernet(os.environ["AUTH_ENCRYPTION_KEY"].encode("ascii"))
-    ciphertext = cipher.encrypt(seed.encode("ascii"))
+    crypto, cloud_auth = configured_fields()
     engine = create_engine(os.environ["MIGRATION_DATABASE_URL"], hide_parameters=True)
     with engine.begin() as db:
         execute(db, "SELECT pg_advisory_xact_lock(12479001)")
@@ -62,14 +63,20 @@ def main():
                     id=account["id"], org=org["id"])
             execute(db, "INSERT INTO auth.credentials (user_id, password_hash) VALUES (:id, :hash)",
                     id=account["id"], hash=PASSWORDS.hash(password))
-            enroll(db, account, ciphertext, "user.bootstrap")
+            action = "user.bootstrap"
         else:
             account = one(db, """SELECT id, organization_id FROM identity.users WHERE login = :login AND active
                               AND auth.role_codes(id) && ARRAY['platform_admin', 'supervisor', 'security_auditor']""",
                           login=args.login)
             if account is None:
                 parser.error("No eligible active privileged account.")
-            enroll(db, account, ciphertext, "user.mfa.enroll")
+            action = "user.mfa.enroll"
+        if cloud_auth:
+            ciphertext = json.dumps(crypto.seal(AUTH_SCOPE, account["id"], "totp", {"seed": seed})).encode("ascii")
+        else:
+            cipher = Fernet(os.environ["AUTH_ENCRYPTION_KEY"].encode("ascii"))
+            ciphertext = cipher.encrypt(seed.encode("ascii"))
+        enroll(db, account, ciphertext, action)
 
     print("Account operation complete.")
 

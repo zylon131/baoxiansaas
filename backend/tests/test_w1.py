@@ -15,6 +15,10 @@ from app.identity.auth import PASSWORDS, SESSION_COOKIE, digest, valid_totp_step
 from app.main import create_app
 
 
+def api_client(app):
+    return TestClient(app, base_url=app.state.origin, client=(f"{uuid4().hex}.invalid", 50000))
+
+
 @pytest.fixture(scope="module")
 def installation():
     runtime_url = make_url(os.environ["DATABASE_URL"])
@@ -87,7 +91,7 @@ def clients(installation):
     app, _, _, actors, _, _ = installation
     sessions = {}
     for key, actor in actors.items():
-        client = TestClient(app, base_url=app.state.origin)
+        client = api_client(app)
         payload = {"login": actor["login"], "password": actor["password"]}
         headers = csrf(client, app.state.origin)
         assert client.get("/api/auth/me").status_code == 401
@@ -227,7 +231,7 @@ def test_manage_revoke_and_fail_closed(installation, clients):
     assert any(e["request_id"] == own_role.headers["X-Request-ID"] and e["result"] == "denied"
                for e in clients["audit"].get("/api/identity/audit").json())
 
-    with TestClient(app, base_url=app.state.origin) as client:
+    with api_client(app) as client:
         credentials = {key: target[key] for key in ("login", "password")}
         login_headers = csrf(client, app.state.origin)
         assert client.post("/api/auth/login", json=credentials, headers=login_headers).status_code == 200
@@ -247,7 +251,7 @@ def test_manage_revoke_and_fail_closed(installation, clients):
 
 def test_login_rate_limit_and_totp_replay(installation, clients):
     app, owner, _, actors, _, _ = installation
-    with TestClient(app, base_url=app.state.origin) as client:
+    with api_client(app) as client:
         headers = csrf(client, app.state.origin)
         unknown = {"login": "missing-" + uuid4().hex, "password": secrets.token_urlsafe(20)}
         for _ in range(8):
@@ -287,7 +291,7 @@ def test_organizations_and_partnership_lifecycle(installation, clients):
         assert one(db, "SELECT active FROM identity.partnerships WHERE id = :id", id=pair_id)["active"] is False
         assert one(db, "SELECT active FROM identity.organizations WHERE id = :id", id=insurer_id)["active"] is False
 
-    with TestClient(app, base_url=app.state.origin) as client:
+    with api_client(app) as client:
         credentials = {key: actors["insurer-b"][key] for key in ("login", "password")}
         response = client.post("/api/auth/login", json={**credentials, "entry": "h5"},
                                headers=csrf(client, app.state.origin))

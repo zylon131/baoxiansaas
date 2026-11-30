@@ -2,6 +2,7 @@
 import { Button as VanButton } from 'vant'
 import { onMounted, ref } from 'vue'
 import Login from '../../shared/Login.vue'
+import MyTasks from './MyTasks.vue'
 import { api, ApiError, message, type Actor } from '../../shared/api'
 
 const actor = ref<Actor>()
@@ -48,6 +49,7 @@ onMounted(load)
   <div v-else>
     <header class="topbar"><div><h1>调查员工作台</h1><p>{{ actor.login }}</p></div></header>
     <main class="workspace">
+      <MyTasks />
       <VanButton block :loading="loggingOut" @click="signOut">退出登录</VanButton>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
     </main>

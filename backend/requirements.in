@@ -6,3 +6,4 @@ alembic
 argon2-cffi
 cryptography
 pyotp
+alibabacloud-kms20160120

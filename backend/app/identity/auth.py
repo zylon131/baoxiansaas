@@ -92,6 +92,10 @@ def valid_totp_step(cipher: Fernet, ciphertext: bytes, code: str) -> int | None:
         seed = cipher.decrypt(ciphertext).decode("ascii")
     except InvalidToken:
         raise HTTPException(503, "身份验证暂不可用，请联系管理员。") from None
+    return match_totp_step(seed, code)
+
+
+def match_totp_step(seed: str, code: str) -> int | None:
     totp = pyotp.TOTP(seed)
     current = int(time.time()) // totp.interval
     for step in (current, current - 1, current + 1):
@@ -126,7 +130,11 @@ def login(payload: LoginForm, request: Request, response: Response):
                 raise HTTPException(403, "此账号须先由管理员登记验证器。")
             if payload.otp is None:
                 raise HTTPException(401, {"code": "mfa_required", "message": "请输入验证器中的六位验证码。"})
-            step = valid_totp_step(request.app.state.cipher, ciphertext, payload.otp)
+            if request.app.state.cloud_auth:
+                seed = request.app.state.fields.totp_seed(account["user_id"], ciphertext)
+                step = match_totp_step(seed, payload.otp)
+            else:
+                step = valid_totp_step(request.app.state.cipher, ciphertext, payload.otp)
             if step is None or not execute(
                 db, "SELECT auth.consume_totp(:account, :step)", account=account["user_id"], step=step,
             ).scalar_one():
