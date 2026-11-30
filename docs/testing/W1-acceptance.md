@@ -11,6 +11,6 @@
 | MFA、CSRF、登录限流、角色变更和停用 | PASS | 特权账号在完成 MFA 前无会话，验证码重放被拒，错误来源或缺失 CSRF 头返回 403。连续 8 次无效登录返回 401，第 9 次返回 429。角色调整使旧会话失效，重新登录获得新角色。停用后的新请求返回 401，查库确认停用账号遗留会话数为 0。自行调整角色被拒并记审计。 |
 | PC/H5 类型检查及构建 | PASS | `npm run check`、`npm run build` 两工作区均退出码 0。 |
 | 本机 HTTPS 浏览器链路 | PASS | 同源 Uvicorn HTTPS 加载 PC/H5 构建产物和真实 API。Chrome 验证首个管理员 MFA、Secure/HttpOnly/SameSite=Lax Cookie、创建两类机构及合作关系、创建调查员。调查员在 390 × 844 移动视口登录与退出，退出后会话 Cookie 清除，全程无页面脚本异常。 |
-| Docker Compose 和 Nginx 整栈启动 | BLOCKED | 本机无 Docker 引擎，Nginx Windows 包拉取 TLS 失败。待具备 Docker 的开发环境执行 `docker compose up --build`，复验迁移服务、双前端经 Nginx 的同源路由和 HTTPS 登录。 |
+| Docker Compose 和 Nginx 整栈启动 | BLOCKED | 共享测试主机的 Compose 配置通过校验，构建器镜像拉取超时。测试资源已清理，待镜像可用后复验迁移服务、Nginx 同源路由及 HTTPS 登录。[共享主机记录](shared-docker.md) |
 
 后端在独立 `investigation_test` 数据库执行 `python -m pytest -q -x`，输出 `6 passed, 1 warning in 11.04s`。警告来自 Starlette TestClient 使用 httpx 的弃用提示。浏览器单独使用空数据库并走受控初始化命令。W3 真机、KMS 和 OSS 验证按 SAD 对应工作包执行。
