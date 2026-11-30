@@ -1,0 +1,41 @@
+# 保险伤情调查服务平台
+
+当前开发工作包为 W1。项目规则和基线见 [文档总览](docs/INDEX.md)。
+
+## 本地启动
+
+需要 Docker Compose、Python 3.11 和 OpenSSL。直接在本机检查前端时另需 Node.js 22.12 或更高版本。开发配置仅用于虚构数据。
+
+```sh
+python -m venv .venv
+# 激活 .venv 后执行
+python -m pip install -r backend/requirements-test.txt
+python infra/dev-env.py
+openssl req -x509 -newkey rsa:2048 -sha256 -noenc -days 7 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout .local/tls/localhost.key -out .local/tls/localhost.crt
+docker compose up --build
+```
+
+本地 TLS 证书须由开发浏览器信任。浏览 `https://localhost:8443/pc/` 或 `https://localhost:8443/h5/`。数据库和 API 保持在容器网络内。保留 Compose 数据卷可复用本地数据。
+
+## 账号初始化
+
+用组织认可的受控方式向当前终端注入 `AUTH_BOOTSTRAP_PASSWORD` 和 `AUTH_ENROLLMENT_SEED`。验证器用同一 32 字符 Base32 种子添加 TOTP，种子通过受控方式交接。通过项目根目录执行以下命令，替换虚构的本地账号标识。
+
+```sh
+docker compose run --rm -e AUTH_BOOTSTRAP_PASSWORD -e AUTH_ENROLLMENT_SEED -e AUTH_ENCRYPTION_KEY migrate python -m app.identity.bootstrap first-admin demo-admin
+```
+
+`AUTH_ENCRYPTION_KEY` 取本地 `.env` 的同一值。PC 的平台运营管理员可创建机构、账号和合作关系。新增特权账号须经受控终端登记验证器。执行同一命令，将 `first-admin` 换为 `enroll-mfa` 并指定目标账号，可登记或更换种子。此操作撤销旧会话并记审计。
+
+## 验证
+
+```sh
+npm ci
+npm run check
+npm run build
+cd backend
+python -m compileall -q app migrations
+python -m pytest -q
+```
+
+后端集成测试需要独立的新 PostgreSQL 数据库。设置 `DATABASE_URL`、`MIGRATION_DATABASE_URL`、`APP_ORIGIN` 和 `AUTH_ENCRYPTION_KEY`，数据库名须以 `_test` 结尾，先用独立迁移角色执行 `python -m alembic upgrade head`。证据见 [W1 验收](docs/testing/W1-acceptance.md)。

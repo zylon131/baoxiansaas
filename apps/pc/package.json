@@ -1,0 +1,7 @@
+{
+  "name": "@investigation/pc",
+  "private": true,
+  "type": "module",
+  "scripts": {"build": "vite build --base /pc/", "check": "vue-tsc --noEmit"},
+  "dependencies": {"element-plus": "^2.11.0", "vue": "^3.5.0"}
+}

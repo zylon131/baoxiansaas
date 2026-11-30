@@ -1,0 +1,7 @@
+{
+  "name": "@investigation/h5",
+  "private": true,
+  "type": "module",
+  "scripts": {"build": "vite build --base /h5/", "check": "vue-tsc --noEmit"},
+  "dependencies": {"vant": "^4.9.0", "vue": "^3.5.0"}
+}
