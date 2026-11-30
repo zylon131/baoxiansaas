@@ -6,6 +6,7 @@
 | 架构和安全 | [SAD MVP V1.2](baseline/SAD-MVP-V1.2.md) | 执行基线，以启动指令为准 |
 | 项目管理 | [开工交接单](baseline/CODEX-MVP-KICKOFF.md) | 执行基线 |
 | W1 实施与排期 | [W1 实施方案](proposals/W1-IMPLEMENTATION-PLAN.md) | 2026-11-30 批准开工 |
+| W2 实施方案 | [案件、任务与派单](proposals/W2-IMPLEMENTATION-PLAN.md) | v0.1 待审批 |
 | 持续开发记录 | [2026-11](dev-logs/2026-11.md) | 持续更新 |
 | 验证证据 | [W1 验收](testing/W1-acceptance.md) | Docker 整栈及集成测试通过 |
 | 共享主机测试 | [Docker 测试与清理](testing/shared-docker.md) | 验收通过，测试资源已清理 |
