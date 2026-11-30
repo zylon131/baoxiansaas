@@ -10,3 +10,5 @@
 | PC 和 H5 类型检查、构建 | PASS | `npm run check` 与 `npm run build` 通过。 |
 | Docker 整栈及浏览器 | PASS | `8849756` 在共享测试主机的独立 Compose 项目运行。PostgreSQL 16.13 空库迁移到 `0002_work`；Nginx HTTPS、PC 新建医院和案件、H5 登录退出通过。缺少 KMS 时新增伤员返回 503，查库伤员行数为 0。容器集成测试 `8 passed, 1 warning in 28.31s`。 |
 | 隔离 KMS 实测与轮换 | BLOCKED | 尚无可访问的隔离测试网关、机构密钥映射和短期测试身份。W2 真实链路验收保留此门禁。 |
+
+共享测试项目 `insurance-w2-test-9f0265e282` 已清理。检查项目容器、网络、测试卷和专属镜像均无残留，回环端口已释放。原有 40 个容器的 ID、状态、启动时间和重启次数一致。[共享主机记录](shared-docker.md)

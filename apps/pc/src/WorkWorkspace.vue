@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import TaskReports from './TaskReports.vue'
 import { api, ApiError, message, type Actor } from '../../shared/api'
 import { localTime, taskStatuses, taskTypes, terminal, type Hospital, type Task, type TaskStatus, type TaskType } from '../../shared/work'
@@ -25,6 +25,7 @@ const selectedCase = ref<Case>()
 const selectedTask = ref<Task>()
 const busy = ref(false)
 const error = ref('')
+const errorNotice = ref<HTMLElement>()
 const success = ref('')
 const number = ref('')
 const status = ref<TaskStatus | ''>('')
@@ -53,6 +54,8 @@ async function run(action: () => Promise<void>) {
     await action()
   } catch (err) {
     error.value = message(err)
+    await nextTick()
+    errorNotice.value?.focus()
   } finally {
     busy.value = false
   }
@@ -246,7 +249,7 @@ onMounted(() => run(reload))
     <button v-for="option in areas" :key="option" class="nav-button" :disabled="busy"
             :aria-current="option === area ? 'page' : undefined" @click="changeArea(option)">{{ areaLabels[option] }}</button>
   </nav>
-  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <p v-if="error" ref="errorNotice" class="error" role="alert" tabindex="-1">{{ error }}</p>
   <p v-if="success" role="status">{{ success }}</p>
   <p v-if="busy" class="muted" aria-live="polite">正在处理</p>
 
