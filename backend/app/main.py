@@ -10,6 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.identity import auth, manage
+from app.reports import workflow
 from app.security.fields import CryptographyUnavailable, configured_fields
 from app.work import catalog, tasks
 
@@ -60,4 +61,5 @@ def create_app() -> FastAPI:
     app.include_router(manage.router)
     app.include_router(catalog.router)
     app.include_router(tasks.router)
+    app.include_router(workflow.router)
     return app

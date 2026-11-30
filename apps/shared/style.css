@@ -58,6 +58,7 @@ td.actions button { margin-right: 8px; }
 .work-definition dt { color: var(--ink-muted); }
 .work-definition dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .task-detail p.mono { overflow-wrap: anywhere; }
+.report-workflow { margin: 16px 0; padding-top: 16px; border-top: 1px solid var(--line); }
 .panel + .van-button { margin-top: 16px; }
 .panel h2 + form { margin-top: 12px; }
 textarea { width: 100%; min-height: 44px; resize: vertical; font: inherit; border: 1px solid #c9cdd4; border-radius: 4px; padding: 8px 12px; }

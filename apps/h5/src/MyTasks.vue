@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import ReportWorkflow from './ReportWorkflow.vue'
 import { api, message } from '../../shared/api'
 import { localTime, taskStatuses, taskTypes, type Hospital, type Task } from '../../shared/work'
 
@@ -62,6 +63,7 @@ onMounted(refresh)
         </template>
         <dt>调查要求</dt><dd>{{ current.instructions }}</dd>
       </dl>
+      <ReportWorkflow :key="current.id" :task="current" @changed="detail(current.id)" />
       <button class="secondary" @click="detail(current.id)">刷新详情</button>
     </div>
     <p v-else-if="!tasks.length && !error" class="muted">当前没有分配给您的任务。</p>

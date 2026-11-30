@@ -8,5 +8,5 @@
 | 机构隔离、状态与快照 | PASS | 真实 PostgreSQL 与 API 测试覆盖两险两调、发单并发与重复确认、草稿修改、派单、转派撤权、取消和快照保留。敏感字段在测试进程注入临时密钥替身，运行配置没有此入口。 |
 | AES-GCM 与缺失 KMS | PASS | 验证字段替换、删除及机构和用途串用失败。常规服务缺少 KMS 时，新增伤员返回 503，查库无新记录。 |
 | PC 和 H5 类型检查、构建 | PASS | `npm run check` 与 `npm run build` 通过。 |
-| Docker 整栈及浏览器 | NOT_TESTED | 待独立 Compose 部署与清理证据。 |
+| Docker 整栈及浏览器 | PASS | `8849756` 在共享测试主机的独立 Compose 项目运行。PostgreSQL 16.13 空库迁移到 `0002_work`；Nginx HTTPS、PC 新建医院和案件、H5 登录退出通过。缺少 KMS 时新增伤员返回 503，查库伤员行数为 0。容器集成测试 `8 passed, 1 warning in 28.31s`。 |
 | 隔离 KMS 实测与轮换 | BLOCKED | 尚无可访问的隔离测试网关、机构密钥映射和短期测试身份。W2 真实链路验收保留此门禁。 |
