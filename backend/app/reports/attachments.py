@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from io import BytesIO
 from threading import BoundedSemaphore
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -30,6 +31,7 @@ draft_files = """a.task_id = :task AND a.uploaded_by = :actor AND NOT a.discarde
                      SELECT 1 FROM reports.version_files v WHERE v.attachment_id = a.id
                  )"""
 current_actor = contextmanager(actor_transaction)
+Grant = Literal["download", "preview"]
 
 
 class DraftForm(Trimmed):
@@ -191,23 +193,24 @@ def discard(task_id: UUID, file_id: UUID, request: Request, transaction: ActorTr
     audit(db, actor, request.state.request_id, "file.discard", file_id)
 
 
-@router.put("/{task_id}/download-grants/{user_id}", dependencies=WRITE)
-def change_grant(task_id: UUID, user_id: UUID, payload: GrantForm, request: Request, transaction: ActorTransaction):
+@router.put("/{task_id}/{grant}-grants/{user_id}", dependencies=WRITE)
+def change_grant(task_id: UUID, grant: Grant, user_id: UUID, payload: GrantForm, request: Request,
+                 transaction: ActorTransaction):
     db, actor = transaction
-    allowed = execute(db, "SELECT reports.change_download(:task, :user, :active)",
+    allowed = execute(db, f"SELECT reports.change_{grant}(:task, :user, :active)",
                       task=task_id, user=user_id, active=payload.active).scalar_one()
-    audit(db, actor, request.state.request_id, "file.change_download_grant", task_id,
+    audit(db, actor, request.state.request_id, f"file.change_{grant}_grant", task_id,
           result="success" if allowed else "denied", details={"user_id": str(user_id), "active": payload.active})
     if not allowed:
-        return JSONResponse({"detail": "无法更改该账号的原件下载权限。"}, status_code=403)
+        return JSONResponse({"detail": "无法更改该账号的报告授权。"}, status_code=403)
     return {"active": payload.active}
 
 
-@router.get("/{task_id}/download-grants")
-def download_grants(task_id: UUID, transaction: ActorTransaction):
+@router.get("/{task_id}/{grant}-grants")
+def report_grants(task_id: UUID, grant: Grant, transaction: ActorTransaction):
     db, actor = transaction
     require(actor, "platform_admin")
-    return many(db, "SELECT * FROM reports.download_candidates(:task)", task=task_id)
+    return many(db, f"SELECT * FROM reports.{grant}_candidates(:task)", task=task_id)
 
 
 def deliver(task_id, version_id, file_id, part, page, request, transaction):
@@ -216,9 +219,11 @@ def deliver(task_id, version_id, file_id, part, page, request, transaction):
     row = one(db, """SELECT a.* FROM reports.version_files f JOIN reports.attachments a ON a.id = f.attachment_id
                      WHERE f.task_id = :task AND f.version_id = :version AND a.id = :id AND a.status = 'ready'
                        AND NOT a.discarded AND a.envelope IS NOT NULL""", task=task_id, version=version_id, id=file_id)
-    allowed = row and "insurer_staff" in actor["roles"] and (
+    allowed = row and (
         execute(db, "SELECT reports.can_download(:task)", task=task_id).scalar_one() if part == "original"
-        else 1 <= page <= row["page_count"]
+        else 1 <= page <= row["page_count"] and ("insurer_staff" in actor["roles"] or execute(
+            db, "SELECT reports.can_read_supervisor(:task)", task=task_id,
+        ).scalar_one())
     )
     context = {"task_id": str(task_id), "version_id": str(version_id)}
     if not allowed:

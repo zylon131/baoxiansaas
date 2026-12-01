@@ -15,4 +15,6 @@
 
 开发验证使用真实 PostgreSQL 和受限应用角色。文件均由测试程序生成。测试进程使用内存密文对象、随机测试密钥和受控扫描结果，实际执行 PDF 栅格化、AES-GCM、队列与权限逻辑。PC 和 H5 通过类型检查与生产构建。独立 Docker 复测、真实 KMS/OSS、正式 ClamAV 签名和手机浏览器证据另行记录。
 
+提交 `a41cfba` 在独立 Docker 项目通过 Nginx 配置检查、PostgreSQL 16.13 迁移到 `0004_files` 和接口回归，结果为 `12 passed, 1 warning in 46.80s`。验证了 PDF 多页渲染、隔离授权、原件哈希、密文篡改拒绝及上传中断清理。警告是测试客户端对 httpx 的弃用提示。
+
 文件容器可用 `docker compose -f compose.yaml -f compose.files.yaml up -d --build` 随整栈启动。部署需由受控配置注入独立文件 KEK、私有 OSS 与短期权限。ClamAV 签名目录需由环境维护并以只读方式挂载，过期或缺失时扫描失败。文件依赖未配置时，基础栈的附件入口返回 503。

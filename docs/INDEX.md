@@ -9,6 +9,7 @@
 | W2 实施方案 | [案件、任务与派单](proposals/W2-IMPLEMENTATION-PLAN.md) | v1.0 实施中 |
 | W3 实施方案 | [报告交付、审核与计费事务](proposals/W3-IMPLEMENTATION-PLAN.md) | v0.2 附件链路已实现，环境验收待完成 |
 | W4 实施方案 | [价格、费用与导出](proposals/W4-IMPLEMENTATION-PLAN.md) | v0.1 开发验证通过 |
+| W5 实施方案 | [集成验收与试点准备](proposals/W5-IMPLEMENTATION-PLAN.md) | v0.1 实施中 |
 | 持续开发记录 | [2026-12](dev-logs/2026-12.md) | 持续更新 |
 | 持续开发记录 | [2026-11](dev-logs/2026-11.md) | 持续更新 |
 | 验证证据 | [W1 验收](testing/W1-acceptance.md) | Docker 整栈及集成测试通过 |

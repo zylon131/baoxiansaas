@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { api, download, message } from '../../shared/api'
 import { localTime, type Task } from '../../shared/work'
 
-const props = defineProps<{ task: Task }>()
+const props = defineProps<{ task: Task, canReview: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
 type Result = 'all' | 'partial' | 'unavailable'
 type Decision = 'approve' | 'reject' | 'close_unavailable'
@@ -24,7 +24,7 @@ const previewFailed = ref(false)
 const attempt = ref(0)
 const root = () => '/api/reports/tasks/' + props.task.id
 const reviewing = computed(() => report.value?.id === state.value[0]?.id
-  && !report.value?.decision && props.task.status === 'pending_review')
+  && !report.value?.decision && props.task.status === 'pending_review' && props.canReview)
 const canApprove = computed(() => !!report.value?.attachments.length && report.value.outcome !== 'unavailable')
 const fileRoot = (item: Attachment) => root() + '/versions/' + report.value?.id + '/files/' + item.id
 const previewUrl = computed(() => preview.value ? fileRoot(preview.value) + '/pages/' + page.value + '?view=' + attempt.value : '')
@@ -82,7 +82,7 @@ onMounted(() => run(async () => { state.value = await api<Version[]>(root()) }))
 
 <template>
   <section class="panel">
-    <h2>报告版本与审核</h2>
+    <h2>{{ canReview ? '报告版本与审核' : '报告版本' }}</h2>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="busy" class="muted" aria-live="polite">正在处理</p>
     <p v-else-if="!state.length && !error" class="muted">暂无已提交的报告。</p>

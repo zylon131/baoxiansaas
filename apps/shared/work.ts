@@ -18,6 +18,7 @@ export type Task = {
   instructions?: string
   notes?: string
   reason?: string
+  can_read_report?: boolean
   injured_contact?: { name: string, phone?: string }
 }
 export const taskTypes: Record<TaskType, string> = { initial: '首次', follow_up: '跟进', discharge: '出院' }

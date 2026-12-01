@@ -44,10 +44,18 @@ def readable_task(db, task_id):
         raise absent("任务")
 
 
+def require_report_reader(db, actor, task_id):
+    require(actor, "insurer_staff", "investigator", "supervisor")
+    if not {"insurer_staff", "investigator"}.intersection(actor["roles"]) and not execute(
+        db, "SELECT reports.can_read_supervisor(:task)", task=task_id,
+    ).scalar_one():
+        raise HTTPException(403, "当前账号无报告查看权限。")
+
+
 @router.get("/{task_id}")
 def versions(task_id: UUID, transaction: ActorTransaction):
     db, actor = transaction
-    require(actor, "insurer_staff", "investigator")
+    require_report_reader(db, actor, task_id)
     readable_task(db, task_id)
     return many(
         db, """SELECT v.id, v.version_no, v.outcome, v.created_at, r.decision
@@ -59,7 +67,7 @@ def versions(task_id: UUID, transaction: ActorTransaction):
 @router.get("/{task_id}/versions/{version_id}")
 def detail(task_id: UUID, version_id: UUID, request: Request, transaction: ActorTransaction):
     db, actor = transaction
-    require(actor, "insurer_staff", "investigator")
+    require_report_reader(db, actor, task_id)
     readable_task(db, task_id)
     item = one(
         db, """SELECT v.id, v.version_no, v.outcome, v.created_at, v.insurer_id, v.sealed_fields, r.decision, r.reason

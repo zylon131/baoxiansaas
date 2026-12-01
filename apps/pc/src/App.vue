@@ -24,6 +24,7 @@ const actionLabels: Record<string, string> = {
   'billing.organization_price': '设置机构价格', 'billing.investigator_rate': '设置调查员标准报酬',
   'billing.adjust_reward': '调整派单报酬', 'billing.export': '导出费用',
   'file.preview': '预览报告附件', 'file.download': '下载报告原件', 'file.change_download_grant': '变更原件下载授权',
+  'file.change_preview_grant': '变更主管报告授权',
 }
 const allowedRoles: Record<Kind, Role[]> = {
   platform: ['finance', 'security_auditor'],

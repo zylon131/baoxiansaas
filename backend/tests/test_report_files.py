@@ -99,10 +99,28 @@ def test_file_delivery_scope_and_original_hash(installation, clients, report_cry
     prefix = f"{route}/versions/{version_id}/files/{attachment}"
     assert admin.get(prefix + "/pages/1").status_code == 404
     assert clients["insurer-b"].get(prefix + "/pages/1").status_code == 404
-    assert clients["lead-a"].get(prefix + "/pages/1").status_code == 404
+    supervisor = clients["lead-a"]
+    assert supervisor.get(prefix + "/pages/1").status_code == 404
+    assert supervisor.get(route).status_code == 403
+    preview_grant = f"{route}/preview-grants/{actors['lead-a']['id']}"
+    cross_org_grant = f"{route}/preview-grants/{actors['field-b']['id']}"
+    assert send(supervisor, app, "PUT", preview_grant, {"active": True}).status_code == 403
+    assert send(admin, app, "PUT", cross_org_grant, {"active": True}).status_code == 403
+    assert send(admin, app, "PUT", preview_grant, {"active": True}).status_code == 200
+    assert admin.get(route + "/preview-grants").json()[0]["granted"] is True
+    assert supervisor.get(f"/api/work/tasks/{task}").json()["can_read_report"] is True
+    assert supervisor.get(route + "/versions/" + version_id).json()["description"] == draft["description"]
+    supervisor_preview = supervisor.get(prefix + "/pages/2")
+    assert supervisor_preview.status_code == 200
+    assert send(supervisor, app, "POST", prefix + "/download", {}).status_code == 404
+    assert send(supervisor, app, "POST", route + "/review", {"version_id": version_id, "decision": "approve"}).status_code == 403
+    assert send(admin, app, "PUT", preview_grant, {"active": False}).status_code == 200
+    assert supervisor.get(prefix + "/pages/2").status_code == 404
+    assert supervisor.get(route + "/versions/" + version_id).status_code == 403
     preview = insurer.get(prefix + "/pages/2")
     assert preview.status_code == 200 and preview.headers["Cache-Control"] == "no-store"
     assert preview.headers["Content-Type"] == "image/jpeg"
+    assert preview.content != supervisor_preview.content
     assert insurer.get(prefix + "/pages/3").status_code == 404
     with ZipFile(BytesIO(service.read(row, service.key(row), "preview"))) as pages:
         assert preview.content != pages.read("2.jpg")

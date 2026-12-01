@@ -416,10 +416,12 @@ onMounted(() => run(reload))
       <RewardAdjustment v-if="platform && ['in_progress','rework','pending_review'].includes(selectedTask.status)"
                         :key="selectedTask.id" :task-id="selectedTask.id" />
     </section>
-    <TaskReports v-if="insurer && selectedTask && ['pending_review','rework','completed','ended','cancelled'].includes(selectedTask.status)"
-                 :key="selectedTask.id" :task="selectedTask" @changed="openTask(selectedTask.id)" />
+    <TaskReports v-if="selectedTask && (insurer || selectedTask.can_read_report) && ['pending_review','rework','completed','ended','cancelled'].includes(selectedTask.status)"
+                 :key="selectedTask.id" :task="selectedTask" :can-review="insurer" @changed="openTask(selectedTask.id)" />
     <DownloadGrants v-if="platform && selectedTask && selectedTask.status !== 'draft'"
-                    :key="selectedTask.id" :task-id="selectedTask.id" />
+                    :key="'download-' + selectedTask.id" :task-id="selectedTask.id" kind="download" />
+    <DownloadGrants v-if="platform && selectedTask && selectedTask.status !== 'draft'"
+                    :key="'preview-' + selectedTask.id" :task-id="selectedTask.id" kind="preview" />
   </template>
 
   <section v-else class="panel">

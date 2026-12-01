@@ -115,6 +115,8 @@ def task_detail(task_id: UUID, request: Request, transaction: ActorTransaction):
         raise absent("任务")
 
     result = limited_view(item, actor["roles"])
+    if "supervisor" in actor["roles"]:
+        result["can_read_report"] = execute(db, "SELECT reports.can_read_supervisor(:task)", task=task_id).scalar_one()
     if "insurer_staff" in actor["roles"] or "investigator" in actor["roles"]:
         # Apply row policies again when selecting sensitive fields.
         data = one(db, "SELECT sealed_fields, cancellation FROM work.tasks WHERE id = :id", id=task_id)
