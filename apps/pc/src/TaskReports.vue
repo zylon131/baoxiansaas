@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { api, ApiError, message } from '../../shared/api'
+import { api, download, message } from '../../shared/api'
 import { localTime, type Task } from '../../shared/work'
 
 const props = defineProps<{ task: Task }>()
@@ -63,26 +63,9 @@ function changePage(next: number) {
   page.value = next
 }
 
-function download(item: Attachment) {
-  return run(async () => {
-    const { token } = await api<{ token: string }>('/api/auth/csrf')
-    const response = await fetch(fileRoot(item) + '/download', {
-      method: 'POST', headers: { 'X-CSRF-Token': token }, credentials: 'same-origin', cache: 'no-store',
-    })
-    if (!response.ok) {
-      const { detail } = await response.json().catch(() => ({}))
-      throw new ApiError(response.status, detail ?? '原件下载失败。')
-    }
-    const link = document.createElement('a')
-    const url = URL.createObjectURL(await response.blob())
-    const extension = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'application/pdf': 'pdf' } as Record<string, string>)[item.media_type]
-    link.href = url
-    link.download = 'report-' + item.id + '.' + extension
-    document.body.append(link)
-    link.click()
-    link.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-  })
+function downloadOriginal(item: Attachment) {
+  const extension = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'application/pdf': 'pdf' } as Record<string, string>)[item.media_type]
+  return run(() => download(fileRoot(item) + '/download', 'report-' + item.id + '.' + extension))
 }
 
 function save() {
@@ -122,7 +105,7 @@ onMounted(() => run(async () => { state.value = await api<Version[]>(root()) }))
           <span>附件 {{ index + 1 }} · {{ Math.max(1, Math.ceil(item.byte_size / 1024)) }} KB</span>
           <div v-if="item.page_count" class="work-actions">
             <button class="secondary" :disabled="busy" @click="openPreview(item)">预览</button>
-            <button v-if="report.can_download" class="secondary" :disabled="busy" @click="download(item)">下载原件</button>
+            <button v-if="report.can_download" class="secondary" :disabled="busy" @click="downloadOriginal(item)">下载原件</button>
           </div>
           <span v-else class="muted">预览暂不可用</span>
         </li>

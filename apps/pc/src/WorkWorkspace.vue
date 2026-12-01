@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import TaskReports from './TaskReports.vue'
 import DownloadGrants from './DownloadGrants.vue'
+import RewardAdjustment from './RewardAdjustment.vue'
 import { api, ApiError, message, type Actor } from '../../shared/api'
 import { localTime, taskStatuses, taskTypes, terminal, type Hospital, type Task, type TaskStatus, type TaskType } from '../../shared/work'
 
@@ -412,6 +413,8 @@ onMounted(() => run(reload))
         </select>
         <button class="primary" :disabled="busy">{{ selectedTask.status === 'pending_dispatch' ? '派单' : '转派' }}</button>
       </form>
+      <RewardAdjustment v-if="platform && ['in_progress','rework','pending_review'].includes(selectedTask.status)"
+                        :key="selectedTask.id" :task-id="selectedTask.id" />
     </section>
     <TaskReports v-if="insurer && selectedTask && ['pending_review','rework','completed','ended','cancelled'].includes(selectedTask.status)"
                  :key="selectedTask.id" :task="selectedTask" @changed="openTask(selectedTask.id)" />

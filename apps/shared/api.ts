@@ -51,3 +51,22 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
 export function message(error: unknown) {
   return error instanceof ApiError ? error.message : '连接未完成，请检查网络后重试。'
 }
+
+export async function download(path: string, filename: string) {
+  const { token } = await api<{ token: string }>('/api/auth/csrf')
+  const response = await fetch(path, {
+    method: 'POST', headers: { 'X-CSRF-Token': token }, credentials: 'same-origin', cache: 'no-store',
+  })
+  if (!response.ok) {
+    const { detail } = await response.json().catch(() => ({}))
+    throw new ApiError(response.status, typeof detail === 'string' ? detail : '下载失败，请稍后重试。')
+  }
+  const link = document.createElement('a')
+  const url = URL.createObjectURL(await response.blob())
+  link.href = url
+  link.download = filename
+  document.body.append(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}

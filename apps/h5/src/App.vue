@@ -3,12 +3,14 @@ import { Button as VanButton } from 'vant'
 import { onMounted, ref } from 'vue'
 import Login from '../../shared/Login.vue'
 import MyTasks from './MyTasks.vue'
+import FeeWorkspace from '../../shared/FeeWorkspace.vue'
 import { api, ApiError, message, type Actor } from '../../shared/api'
 
 const actor = ref<Actor>()
 const pending = ref(true)
 const loggingOut = ref(false)
 const error = ref('')
+const page = ref<'tasks' | 'fees'>('tasks')
 
 async function load() {
   pending.value = true
@@ -29,6 +31,7 @@ async function signOut() {
   try {
     await api('/api/auth/logout', 'POST')
     actor.value = undefined
+    page.value = 'tasks'
   } catch (err) {
     error.value = message(err)
   } finally {
@@ -49,7 +52,12 @@ onMounted(load)
   <div v-else>
     <header class="topbar"><div><h1>调查员工作台</h1><p>{{ actor.login }}</p></div></header>
     <main class="workspace">
-      <MyTasks />
+      <nav class="work-actions" aria-label="调查员工作台">
+        <VanButton :aria-pressed="page === 'tasks'" @click="page = 'tasks'">我的任务</VanButton>
+        <VanButton :aria-pressed="page === 'fees'" @click="page = 'fees'">本人费用</VanButton>
+      </nav>
+      <MyTasks v-if="page === 'tasks'" />
+      <FeeWorkspace v-else :actor="actor" mobile />
       <VanButton block :loading="loggingOut" @click="signOut">退出登录</VanButton>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
     </main>

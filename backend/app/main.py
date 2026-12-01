@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from app.billing import fees, prices
 from app.identity import auth, manage
 from app.reports import attachments, workflow
 from app.reports.file_jobs import process_queue
@@ -87,4 +88,6 @@ def create_app() -> FastAPI:
     app.include_router(tasks.router)
     app.include_router(workflow.router)
     app.include_router(attachments.router)
+    app.include_router(fees.router)
+    app.include_router(prices.router)
     return app

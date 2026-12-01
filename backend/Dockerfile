@@ -12,7 +12,7 @@ CMD ["python", "-m", "uvicorn", "app.main:create_app", "--factory", "--host", "0
 
 FROM backend AS file-parser
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends clamav
+RUN apt-get update && apt-get install -y --no-install-recommends clamav fonts-noto-cjk
 RUN install -d -o appuser -g appuser -m 0750 /run/report-parser
 USER appuser
 CMD ["python", "-m", "app.reports.file_parser"]

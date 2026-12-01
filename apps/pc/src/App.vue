@@ -3,21 +3,27 @@ import { ElButton } from 'element-plus'
 import { computed, onMounted, ref } from 'vue'
 import Login from '../../shared/Login.vue'
 import WorkWorkspace from './WorkWorkspace.vue'
+import FeeWorkspace from '../../shared/FeeWorkspace.vue'
+import PriceWorkspace from './PriceWorkspace.vue'
 import { api, ApiError, kindLabels, message, roleLabels, type Actor, type Kind, type Role } from '../../shared/api'
 
 type Org = { id: string, name: string, kind: Kind, active: boolean }
 type User = Actor & { active: boolean }
 type Partnership = { id: string, insurer_id: string, investigator_id: string, active: boolean }
 type Audit = { id: string, action: string, result: string, resource_id: string, request_id: string, occurred_at: string }
-type Page = 'organizations' | 'users' | 'partnerships' | 'audit' | 'work'
+type Page = 'organizations' | 'users' | 'partnerships' | 'audit' | 'work' | 'prices' | 'fees'
 const pageLabels: Record<Page, string> = {
   organizations: '机构', users: '账号', partnerships: '合作关系', audit: '操作审计', work: '案件与任务',
+  prices: '标准价格', fees: '费用',
 }
 const actionLabels: Record<string, string> = {
   'organization.create': '创建机构', 'organization.status': '变更机构状态',
   'user.create': '创建账号', 'user.status': '变更账号状态', 'user.roles': '变更账号角色',
   'user.bootstrap': '初始化管理员', 'user.mfa.enroll': '登记验证器',
   'partnership.create': '建立合作关系', 'partnership.status': '变更合作状态',
+  'billing.organization_price': '设置机构价格', 'billing.investigator_rate': '设置调查员标准报酬',
+  'billing.adjust_reward': '调整派单报酬', 'billing.export': '导出费用',
+  'file.preview': '预览报告附件', 'file.download': '下载报告原件', 'file.change_download_grant': '变更原件下载授权',
 }
 const allowedRoles: Record<Kind, Role[]> = {
   platform: ['finance', 'security_auditor'],
@@ -50,11 +56,14 @@ const roles = ref<Role[]>([])
 const isAdmin = computed(() => actor.value?.roles.includes('platform_admin') ?? false)
 const canManageUsers = computed(() => isAdmin.value || actor.value?.roles.includes('supervisor'))
 const visiblePages = computed<Page[]>(() => {
-  if (isAdmin.value) return ['organizations', 'users', 'partnerships', 'work']
-  if (actor.value?.roles.includes('security_auditor')) return ['organizations', 'partnerships', 'audit']
-  if (canManageUsers.value) return ['organizations', 'users', 'partnerships', 'work']
-  if (actor.value?.roles.includes('insurer_staff')) return ['organizations', 'partnerships', 'work']
-  return ['organizations', 'partnerships']
+  if (isAdmin.value) return ['organizations', 'users', 'partnerships', 'work', 'prices', 'fees']
+  const roles = actor.value?.roles ?? []
+  if (canManageUsers.value) return ['organizations', 'users', 'partnerships', 'work', 'fees']
+  if (roles.includes('insurer_staff')) return ['organizations', 'partnerships', 'work', 'fees']
+  const pages: Page[] = ['organizations', 'partnerships']
+  if (roles.includes('security_auditor')) pages.push('audit')
+  if (roles.includes('finance')) pages.push('fees')
+  return pages
 })
 const newLabel = computed(() => {
   if (page.value === 'organizations' && isAdmin.value) return '新建机构'
@@ -79,7 +88,7 @@ function orgLabel(id: string) {
 }
 
 async function loadPage() {
-  if (page.value === 'work') return
+  if (['work', 'prices', 'fees'].includes(page.value)) return
   organizations.value = await api<Org[]>('/api/identity/organizations')
   if (page.value === 'users') users.value = await api<User[]>('/api/identity/users')
   if (page.value === 'partnerships') partnerships.value = await api<Partnership[]>('/api/identity/partnerships')
@@ -227,6 +236,8 @@ onMounted(start)
                 :aria-current="tab === page ? 'page' : undefined" @click="pick(tab)">{{ pageLabels[tab] }}</button>
       </nav>
       <WorkWorkspace v-if="page === 'work'" :actor="actor" />
+      <PriceWorkspace v-else-if="page === 'prices'" />
+      <FeeWorkspace v-else-if="page === 'fees'" :actor="actor" />
       <section v-else class="panel">
         <div class="toolbar">
           <h2>{{ pageLabels[page] }}</h2>

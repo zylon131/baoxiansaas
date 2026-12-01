@@ -133,7 +133,8 @@ def submit(task_id: UUID, payload: SubmitForm, request: Request, transaction: Ac
 
 def add_fee(db, task):
     snapshot = one(
-        db, """SELECT t.insurance_cents, t.service_cents, a.reward_cents
+        db, """SELECT t.insurance_cents, t.service_cents,
+                      coalesce(billing.reward_override(t.id, a.ordinal), a.reward_cents) AS reward_cents
                FROM work.tasks t JOIN work.task_assignments a ON a.task_id = t.id AND a.investigator_id = t.assignee_id
                WHERE t.id = :id ORDER BY a.ordinal DESC LIMIT 1""", id=task["id"],
     )
