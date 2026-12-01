@@ -1,0 +1,44 @@
+services:
+  api:
+    environment:
+      REPORT_FILE_KMS_KEYS: "${REPORT_FILE_KMS_KEYS:?Set the dedicated file keys}"
+      REPORT_OSS_BUCKET: "${REPORT_OSS_BUCKET:?Set the private report bucket}"
+      REPORT_OSS_REGION: "${REPORT_OSS_REGION:?Set the report bucket region}"
+      REPORT_OSS_ACCESS_KEY_ID: "${REPORT_OSS_ACCESS_KEY_ID:?Set scoped OSS STS credentials}"
+      REPORT_OSS_ACCESS_KEY_SECRET: "${REPORT_OSS_ACCESS_KEY_SECRET:?Set scoped OSS STS credentials}"
+      REPORT_OSS_SECURITY_TOKEN: "${REPORT_OSS_SECURITY_TOKEN:?Set scoped OSS STS credentials}"
+      REPORT_PARSER_SOCKET: /run/report-parser/worker.sock
+    depends_on:
+      file-parser:
+        condition: service_started
+    volumes:
+      - parser-socket:/run/report-parser:ro
+    mem_limit: 896m
+    memswap_limit: 896m
+  file-parser:
+    build:
+      context: ./backend
+      target: file-parser
+    environment:
+      REPORT_PARSER_SOCKET: /run/report-parser/worker.sock
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 2g
+    memswap_limit: 2g
+    cpus: 1.5
+    pids_limit: 48
+    restart: on-failure
+    tmpfs:
+      - /tmp:size=160m,noexec,nosuid,nodev,mode=1777
+    volumes:
+      - parser-socket:/run/report-parser
+      - type: bind
+        source: "${REPORT_CLAMAV_SIGNATURES:?Set the directory of maintained ClamAV signatures}"
+        target: /signatures
+        read_only: true
+        bind:
+          create_host_path: false
+volumes:
+  parser-socket:

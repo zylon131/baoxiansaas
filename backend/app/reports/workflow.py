@@ -32,7 +32,7 @@ class ReviewForm(Trimmed):
 
 def ready_files(db, task_id, uploader_id, ids):
     rows = many(db, """SELECT id, byte_size FROM reports.attachments WHERE task_id = :task AND uploaded_by = :user
-                       AND status = 'ready' AND id = ANY(:ids)""", task=task_id, user=uploader_id, ids=ids)
+                       AND status = 'ready' AND NOT discarded AND id = ANY(:ids)""", task=task_id, user=uploader_id, ids=ids)
     if len(rows) != len(ids):
         raise HTTPException(409, "附件尚未就绪，请检查附件状态。")
     if sum(row["byte_size"] for row in rows) > MAX_REPORT_BYTES:
@@ -76,10 +76,11 @@ def detail(task_id: UUID, version_id: UUID, request: Request, transaction: Actor
     if reason is not None:
         item.update(crypto.open(insurer_id, version_id, "review", reason, ("reason",)))
     item["attachments"] = many(
-        db, """SELECT a.id, a.media_type, a.byte_size FROM reports.version_files f
+        db, """SELECT a.id, a.media_type, a.byte_size, a.page_count FROM reports.version_files f
                JOIN reports.attachments a ON a.id = f.attachment_id
                WHERE f.version_id = :id ORDER BY a.created_at, a.id""", id=version_id,
     )
+    item["can_download"] = execute(db, "SELECT reports.can_download(:task)", task=task_id).scalar_one()
     audit(db, actor, request.state.request_id, "report.read", version_id)
     return item
 
@@ -123,6 +124,8 @@ def submit(task_id: UUID, payload: SubmitForm, request: Request, transaction: Ac
         execute(db, """INSERT INTO reports.version_files (version_id, attachment_id, task_id, insurer_id)
                        VALUES (:version, :attachment, :task, :org)""",
                 version=version_id, attachment=attachment_id, task=task_id, org=task["insurer_id"])
+    execute(db, "DELETE FROM reports.drafts WHERE task_id = :task AND author_id = :actor",
+            task=task_id, actor=actor["id"])
     execute(db, "UPDATE work.tasks SET status = 'pending_review' WHERE id = :id", id=task_id)
     history(db, actor, request, task_id, "submit", "in_progress", "pending_review")
     return {"id": version_id, "version_no": ordinal, "status": "pending_review"}

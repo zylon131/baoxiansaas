@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import TaskReports from './TaskReports.vue'
+import DownloadGrants from './DownloadGrants.vue'
 import { api, ApiError, message, type Actor } from '../../shared/api'
 import { localTime, taskStatuses, taskTypes, terminal, type Hospital, type Task, type TaskStatus, type TaskType } from '../../shared/work'
 
@@ -414,6 +415,8 @@ onMounted(() => run(reload))
     </section>
     <TaskReports v-if="insurer && selectedTask && ['pending_review','rework','completed','ended','cancelled'].includes(selectedTask.status)"
                  :key="selectedTask.id" :task="selectedTask" @changed="openTask(selectedTask.id)" />
+    <DownloadGrants v-if="platform && selectedTask && selectedTask.status !== 'draft'"
+                    :key="selectedTask.id" :task-id="selectedTask.id" />
   </template>
 
   <section v-else class="panel">

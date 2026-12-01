@@ -17,7 +17,9 @@ services:
       timeout: 2s
       retries: 20
   migrate:
-    build: ./backend
+    build:
+      context: ./backend
+      target: backend
     command: ["python", "-m", "alembic", "upgrade", "head"]
     environment:
       MIGRATION_DATABASE_URL: "${MIGRATION_DATABASE_URL:?Set MIGRATION_DATABASE_URL in .env}"
@@ -25,7 +27,9 @@ services:
       database:
         condition: service_healthy
   api:
-    build: ./backend
+    build:
+      context: ./backend
+      target: backend
     environment:
       DATABASE_URL: "${DATABASE_URL:?Set DATABASE_URL in .env}"
       APP_ORIGIN: "${APP_ORIGIN:?Set APP_ORIGIN in .env}"

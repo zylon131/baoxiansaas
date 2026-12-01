@@ -7,3 +7,6 @@ argon2-cffi
 cryptography
 pyotp
 alibabacloud-kms20160120
+alibabacloud-oss-v2
+Pillow
+pypdfium2

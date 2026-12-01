@@ -81,7 +81,7 @@ def test_report_states_and_fee_transaction(installation, clients, report_crypto)
     second = submitted.json()["id"]
     detail = insurer.get(route + "/versions/" + second).json()
     assert detail["description"] == body["description"]
-    assert detail["attachments"] == [{"id": attachment, "media_type": "application/pdf", "byte_size": 10}]
+    assert detail["attachments"] == [{"id": attachment, "media_type": "application/pdf", "byte_size": 10, "page_count": 0}]
     assert send(insurer, app, "POST", route + "/review", {"version_id": first, "decision": "approve"}).status_code == 409
 
     approval = {"version_id": second, "decision": "approve"}

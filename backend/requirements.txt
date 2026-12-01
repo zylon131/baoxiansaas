@@ -7,6 +7,7 @@ alibabacloud-credentials-api==1.0.1
 alibabacloud-gateway-pop==0.1.7
 alibabacloud-gateway-spi==0.0.4
 alibabacloud-kms20160120==3.3.2
+alibabacloud-oss-v2==1.4.1
 alibabacloud-tea==0.4.3
 alibabacloud-tea-openapi==0.4.8
 alibabacloud-tea-util==0.3.15
@@ -24,6 +25,7 @@ charset_normalizer==3.5.3
 click==8.5.1
 colorama==0.4.6; sys_platform == "win32"
 cryptography==50.0.2
+crcmod-plus==2.3.6
 darabonba-core==1.0.11
 fastapi==0.165.0
 frozenlist==1.8.0
@@ -33,12 +35,15 @@ Mako==1.4.3
 MarkupSafe==3.0.4
 multidict==7.2.1
 opentelemetry-api==1.45.2
+Pillow==13.0.0
 propcache==0.5.4
 psycopg[binary]==3.3.9
 pycparser==3.12
+pycryptodome==4.7.0
 pydantic==2.14.4
 pydantic_core==2.50.5
 PyOTP==2.12.2
+pypdfium2==5.15.2
 requests==2.34.2
 SQLAlchemy==2.1.9
 starlette==1.10.0
