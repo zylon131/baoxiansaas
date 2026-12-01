@@ -9,4 +9,4 @@
 | 日期与导出 | PASS | 北京时间 00:00 对应的费用进入新一天。按调查类型和机构过滤，CSV 明细金额合计与接口汇总一致，导出有审计，不含伤员信息。 |
 | PC 和 H5 | PASS | 类型检查、生产构建通过。费用入口按账号角色展示，H5 有本人费用菜单。 |
 | Docker | PASS | 提交 `ac89e86` 的 Docker 测试进程在 PostgreSQL 16.13 从 `0004_files` 升至 `0005_billing`，结果 `13 passed, 1 warning in 57.86s`。PC、H5 在 Docker 内类型检查和构建通过。 |
-| 浏览器专项 | NOT_TESTED | 浏览器结果独立记录。 |
+| 浏览器专项 | PASS | 候选版本在 Chromium HTTPS 中保存平台标准价格并检验运营费用范围，移动视口查看 H5 本人费用。非空费用和实际 CSV 内容由 API 回归验证。[W5 浏览器证据](W5-acceptance.md) |

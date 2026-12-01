@@ -1,6 +1,6 @@
 # 保险伤情调查服务平台
 
-当前开发工作包为 W1。项目规则和基线见 [文档总览](docs/INDEX.md)。
+MVP 候选版已通过隔离 Docker 回归，真实数据试点门禁仍在验收。项目规则、实施方案和实际证据见 [文档总览](docs/INDEX.md)。
 
 ## 本地启动
 
@@ -16,6 +16,8 @@ docker compose up --build
 ```
 
 本地 TLS 证书须由开发浏览器信任。浏览 `https://localhost:8443/pc/` 或 `https://localhost:8443/h5/`。数据库和 API 保持在容器网络内。保留 Compose 数据卷可复用本地数据。
+
+需要验证附件时，在已配置隔离 KMS、私有 OSS 和 ClamAV 正式签名目录的测试环境中运行 `docker compose -f compose.yaml -f compose.files.yaml up --build`。文件配置变量及依赖见 [.env.example](.env.example) 和 [W3 验证](docs/testing/W3-acceptance.md)。
 
 ## 账号初始化
 
@@ -38,4 +40,4 @@ python -m compileall -q app migrations
 python -m pytest -q
 ```
 
-后端集成测试需要独立的新 PostgreSQL 数据库。设置 `DATABASE_URL`、`MIGRATION_DATABASE_URL`、`APP_ORIGIN` 和 `AUTH_ENCRYPTION_KEY`，数据库名须以 `_test` 结尾，先用独立迁移角色执行 `python -m alembic upgrade head`。证据见 [W1 验收](docs/testing/W1-acceptance.md)。
+后端集成测试需要独立的新 PostgreSQL 数据库。设置 `DATABASE_URL`、`MIGRATION_DATABASE_URL`、`APP_ORIGIN` 和 `AUTH_ENCRYPTION_KEY`，数据库名须以 `_test` 结尾，先用独立迁移角色执行 `python -m alembic upgrade head`。当前测试证据与试点门禁见 [W5 集成验收](docs/testing/W5-acceptance.md)。
