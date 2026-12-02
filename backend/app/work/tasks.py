@@ -18,6 +18,7 @@ TaskStatus = Literal["draft", "pending_dispatch", "in_progress", "pending_review
                      "rework", "completed", "ended", "cancelled"]
 TASK_FIELDS = ("department", "contact", "instructions", "notes")
 TERMINAL = {"completed", "ended", "cancelled"}
+ASSIGNED_ACTIVE = ("in_progress", "pending_review", "rework")
 READ = ("insurer_staff", "platform_admin", "supervisor", "investigator")
 SUMMARY = "id, task_number, status, task_type, due_at, published_at"
 
@@ -89,10 +90,15 @@ def protected_draft(db, actor, request, task_id, payload):
 
 
 @router.get("")
-def tasks(transaction: ActorTransaction, number: str | None = None, status: TaskStatus | None = None):
+def tasks(transaction: ActorTransaction, number: str | None = None, status: TaskStatus | None = None,
+          mine: bool = False):
     db, actor = transaction
     require(actor, *READ)
     filters, params = [], {}
+    if mine:
+        require(actor, "investigator")
+        filters.append("assignee_id = :actor AND investigator_org_id = :org AND status = ANY(:active)")
+        params.update(actor=actor["id"], org=actor["organization_id"], active=list(ASSIGNED_ACTIVE))
     if number:
         filters.append("task_number = :number")
         params["number"] = number
@@ -117,7 +123,10 @@ def task_detail(task_id: UUID, request: Request, transaction: ActorTransaction):
     result = limited_view(item, actor["roles"])
     if "supervisor" in actor["roles"]:
         result["can_read_report"] = execute(db, "SELECT reports.can_read_supervisor(:task)", task=task_id).scalar_one()
-    if "insurer_staff" in actor["roles"] or "investigator" in actor["roles"]:
+    assigned_investigator = ("investigator" in actor["roles"] and item["assignee_id"] == actor["id"]
+                             and item["investigator_org_id"] == actor["organization_id"]
+                             and item["status"] in ASSIGNED_ACTIVE)
+    if "insurer_staff" in actor["roles"] or assigned_investigator:
         # Apply row policies again when selecting sensitive fields.
         data = one(db, "SELECT sealed_fields, cancellation FROM work.tasks WHERE id = :id", id=task_id)
         if data is None:
@@ -127,7 +136,7 @@ def task_detail(task_id: UUID, request: Request, transaction: ActorTransaction):
         result.update(crypto.open(item["insurer_id"], task_id, "task", data["sealed_fields"], allowed))
         if "insurer_staff" in actor["roles"] and data["cancellation"] is not None:
             result.update(crypto.open(item["insurer_id"], task_id, "task_cancel", data["cancellation"], ("reason",)))
-        if "investigator" in actor["roles"] and "insurer_staff" not in actor["roles"]:
+        if assigned_investigator:
             contact = one(db, "SELECT * FROM work.assigned_contact(:id)", id=task_id)
             if contact is None:
                 raise absent("任务")

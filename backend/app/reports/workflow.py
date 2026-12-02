@@ -98,6 +98,8 @@ def resume(task_id: UUID, request: Request, transaction: ActorTransaction):
     db, actor = transaction
     require(actor, "investigator")
     task = locked_task(db, task_id)
+    if task["assignee_id"] != actor["id"]:
+        raise absent("任务")
     if task["status"] != "rework":
         raise HTTPException(409, "只有待重新调查的任务可以继续调查。")
     execute(db, "UPDATE work.tasks SET status = 'in_progress' WHERE id = :id", id=task_id)

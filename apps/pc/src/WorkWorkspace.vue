@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import TaskReports from './TaskReports.vue'
 import DownloadGrants from './DownloadGrants.vue'
 import RewardAdjustment from './RewardAdjustment.vue'
+import ReportWorkflow from '../../shared/ReportWorkflow.vue'
 import { api, ApiError, message, type Actor } from '../../shared/api'
 import { localTime, taskStatuses, taskTypes, terminal, type Hospital, type Task, type TaskStatus, type TaskType } from '../../shared/work'
 
@@ -10,6 +11,7 @@ const props = defineProps<{ actor: Actor }>()
 const platform = props.actor.roles.includes('platform_admin')
 const insurer = props.actor.roles.includes('insurer_staff')
 const supervisor = props.actor.roles.includes('supervisor')
+const investigator = props.actor.roles.includes('investigator')
 type Area = 'hospitals' | 'cases' | 'tasks' | 'coverage'
 type Case = { id: string, case_number: string, accident_date?: string }
 type Injury = { id: string, hospital_id: string, name?: string, phone?: string, notes?: string }
@@ -43,6 +45,11 @@ const chosen = ref('')
 const cancelReason = ref('')
 const confirmDuplicate = ref(false)
 const availableHospitals = computed(() => hospitals.value.filter(item => item.active))
+const selfDispatch = computed(() => investigator && roster.value.length === 1 && roster.value[0]?.id === props.actor.id)
+const dispatchLabel = computed(() => {
+  if (selectedTask.value?.status === 'pending_dispatch') return selfDispatch.value ? '派给自己' : '派单'
+  return selfDispatch.value ? '转派给自己' : '转派'
+})
 
 const work = '/api/work'
 const nameByHospital = (id?: string) => hospitals.value.find(item => item.id === id)?.name ?? '—'
@@ -203,6 +210,7 @@ function editDraft() {
 
 function openTask(id: string, refreshList = false) {
   selectedTask.value = undefined
+  if (supervisor) roster.value = []
   chosen.value = ''
   cancelReason.value = ''
   confirmDuplicate.value = false
@@ -219,11 +227,14 @@ function openTask(id: string, refreshList = false) {
 function taskAction(action: 'publish' | 'assign' | 'cancel') {
   run(async () => {
     if (!selectedTask.value) return
-    const payload = action === 'assign' ? { investigator_id: chosen.value }
+    const payload = action === 'assign' ? { investigator_id: selfDispatch.value ? props.actor.id : chosen.value }
       : action === 'cancel' ? { reason: cancelReason.value } : { confirm_duplicate: confirmDuplicate.value }
     try {
       const updated = await api<Task>(work + '/tasks/' + selectedTask.value.id + '/' + action, 'POST', payload)
       selectedTask.value = { ...selectedTask.value, ...updated }
+      if (action === 'assign' && investigator && updated.assignee_id === props.actor.id) {
+        selectedTask.value = await api<Task>(work + '/tasks/' + updated.id)
+      }
       confirmDuplicate.value = false
       cancelReason.value = ''
       chosen.value = ''
@@ -389,6 +400,10 @@ onMounted(() => run(reload))
       <dl class="work-definition">
         <dt>状态</dt><dd><span class="status-pill" :data-status="selectedTask.status">{{ taskStatuses[selectedTask.status] }}</span></dd>
         <template v-if="selectedTask.hospital_id"><dt>医院</dt><dd>{{ nameByHospital(selectedTask.hospital_id) }}</dd></template>
+        <template v-if="selectedTask.injured_contact"><dt>伤员</dt><dd>{{ selectedTask.injured_contact.name }}</dd></template>
+        <template v-if="selectedTask.contact || selectedTask.injured_contact?.phone">
+          <dt>联系方式</dt><dd>{{ selectedTask.contact || selectedTask.injured_contact?.phone }}</dd>
+        </template>
         <template v-if="selectedTask.instructions"><dt>调查要求</dt><dd>{{ selectedTask.instructions }}</dd></template>
         <template v-if="selectedTask.reason"><dt>取消原因</dt><dd>{{ selectedTask.reason }}</dd></template>
       </dl>
@@ -403,17 +418,22 @@ onMounted(() => run(reload))
         <textarea id="cancel-reason" v-model.trim="cancelReason" maxlength="500" required rows="2"/>
         <button class="secondary" :disabled="busy">取消任务</button>
       </form>
-      <form v-if="supervisor && ['pending_dispatch','in_progress','rework'].includes(selectedTask.status)"
+      <form v-if="supervisor && ['pending_dispatch','in_progress','rework'].includes(selectedTask.status)
+                  && (!selfDispatch || selectedTask.assignee_id !== actor.id)"
             class="inline-form" @submit.prevent="taskAction('assign')">
-        <label for="assign-user">调查员</label>
-        <select id="assign-user" v-model="chosen" required>
-          <option value="" disabled>选择调查员</option>
-          <option v-for="item in roster" :key="item.id" :value="item.id">
-            {{ item.login }}{{ item.covers_hospital ? ' · 覆盖该医院' : '' }}{{ item.id === selectedTask.assignee_id ? ' · 当前调查员' : '' }}
-          </option>
-        </select>
-        <button class="primary" :disabled="busy">{{ selectedTask.status === 'pending_dispatch' ? '派单' : '转派' }}</button>
+        <template v-if="!selfDispatch">
+          <label for="assign-user">调查员</label>
+          <select id="assign-user" v-model="chosen" required>
+            <option value="" disabled>选择调查员</option>
+            <option v-for="item in roster" :key="item.id" :value="item.id">
+              {{ item.login }}{{ item.covers_hospital ? ' · 覆盖该医院' : '' }}{{ item.id === selectedTask.assignee_id ? ' · 当前调查员' : '' }}
+            </option>
+          </select>
+        </template>
+        <button class="primary" :disabled="busy">{{ dispatchLabel }}</button>
       </form>
+      <ReportWorkflow v-if="investigator && selectedTask.assignee_id === actor.id" :key="selectedTask.id"
+                      :task="selectedTask" @changed="openTask(selectedTask.id, true)" />
       <RewardAdjustment v-if="platform && ['in_progress','rework','pending_review'].includes(selectedTask.status)"
                         :key="selectedTask.id" :task-id="selectedTask.id" />
     </section>

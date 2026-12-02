@@ -66,7 +66,7 @@ onMounted(() => run(async () => {
 
 <template>
   <section class="panel">
-    <h2>{{ mobile ? '本人费用' : '费用查询' }}</h2>
+    <h2>{{ mobile && !actor.roles.includes('supervisor') ? '本人费用' : '费用查询' }}</h2>
     <form class="work-actions" @submit.prevent="run(query)">
       <label for="fee-start">审核开始日</label><input id="fee-start" v-model="start" type="date" required>
       <label for="fee-end">审核结束日</label><input id="fee-end" v-model="end" type="date" :min="start" required>

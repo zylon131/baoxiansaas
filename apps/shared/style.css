@@ -136,6 +136,7 @@ td.actions button { margin-right: 8px; }
 .work-task-list { display: grid; gap: 8px; margin: 12px 0; padding: 0; list-style: none; }
 .work-task-list button { width: 100%; text-align: left; display: grid; gap: 4px; }
 .mobile-task-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.work-task-list .mono { overflow-wrap: anywhere; }
 .work-definition { display: grid; grid-template-columns: minmax(72px, auto) 1fr; gap: 8px 12px; margin: 12px 0; }
 .work-definition dt { color: var(--ink-muted); }
 .work-definition dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }

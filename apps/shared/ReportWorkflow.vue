@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { api, ApiError, message } from '../../shared/api'
-import type { Task } from '../../shared/work'
+import { api, ApiError, message } from './api'
+import type { Task } from './work'
 
 const props = defineProps<{ task: Task }>()
 const emit = defineEmits<{ changed: [] }>()

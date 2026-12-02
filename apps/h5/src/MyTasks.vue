@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import ReportWorkflow from './ReportWorkflow.vue'
+import ReportWorkflow from '../../shared/ReportWorkflow.vue'
 import { api, message } from '../../shared/api'
 import { localTime, taskStatuses, taskTypes, type Hospital, type Task } from '../../shared/work'
 
@@ -16,7 +16,7 @@ async function refresh() {
   current.value = undefined
   try {
     [tasks.value, hospitals.value] = await Promise.all([
-      api<Task[]>('/api/work/tasks'), api<Hospital[]>('/api/work/hospitals'),
+      api<Task[]>('/api/work/tasks?mine=true'), api<Hospital[]>('/api/work/hospitals'),
     ])
   } catch (err) {
     tasks.value = []
@@ -74,6 +74,7 @@ onMounted(refresh)
             <strong>{{ taskTypes[task.task_type] }}调查</strong>
             <span class="status-pill" :data-status="task.status">{{ taskStatuses[task.status] }}</span>
           </span>
+          <span class="mono muted">{{ task.task_number }}</span>
           <span class="muted">{{ localTime(task.due_at) }} {{ task.overdue ? '已超期' : '' }}</span>
         </button>
       </li>

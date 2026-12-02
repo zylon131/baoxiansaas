@@ -12,6 +12,7 @@
 | W5 实施方案 | [集成验收与试点准备](proposals/W5-IMPLEMENTATION-PLAN.md) | v0.1 实施中 |
 | 用户测试部署方案 | [MVP 整体验收部署](proposals/MVP-USER-TEST-PLAN.md) | 指定 ECS 已开通受限公网入口 |
 | 演示界面实施方案 | [登录页与工作台](proposals/MVP-EXECUTIVE-UI-PLAN.md) | PC 和 H5 界面及验证器引导 |
+| 两侧体验实施方案 | [保险侧与调查侧](proposals/MVP-TWO-SIDES-PLAN.md) | 阿里云虚构数据验收 |
 | 持续开发记录 | [2026-12](dev-logs/2026-12.md) | 持续更新 |
 | 持续开发记录 | [2026-11](dev-logs/2026-11.md) | 持续更新 |
 | 验证证据 | [W1 验收](testing/W1-acceptance.md) | Docker 整栈及集成测试通过 |

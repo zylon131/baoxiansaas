@@ -60,7 +60,7 @@ onMounted(load)
     <main class="workspace">
       <nav class="mobile-tabs" aria-label="调查员工作台">
         <button class="nav-button" :aria-current="page === 'tasks' ? 'page' : undefined" @click="page = 'tasks'">我的任务</button>
-        <button class="nav-button" :aria-current="page === 'fees' ? 'page' : undefined" @click="page = 'fees'">本人费用</button>
+        <button class="nav-button" :aria-current="page === 'fees' ? 'page' : undefined" @click="page = 'fees'">{{ actor.roles.includes('supervisor') ? '调查费用' : '本人费用' }}</button>
       </nav>
       <MyTasks v-if="page === 'tasks'" />
       <FeeWorkspace v-else :actor="actor" mobile />

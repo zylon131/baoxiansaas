@@ -121,7 +121,9 @@ async function pick(next: Page) {
 
 async function signedIn(session: Actor) {
   actor.value = session
-  await pick(session.roles.includes('security_auditor') ? 'audit' : 'organizations')
+  const roles = session.roles
+  if (roles.includes('insurer_staff') || (roles.includes('supervisor') && roles.includes('investigator'))) await pick('work')
+  else await pick(roles.includes('security_auditor') ? 'audit' : 'organizations')
 }
 
 async function start() {
