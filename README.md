@@ -2,6 +2,8 @@
 
 MVP 候选版已通过隔离 Docker 回归，真实数据试点门禁仍在验收。项目规则、实施方案和实际证据见 [文档总览](docs/INDEX.md)。
 
+公司内网的电脑和手机体验见 [MVP 用户体验](docs/testing/MVP-USER-TEST.md)。
+
 ## 本地启动
 
 需要 Docker Compose、Python 3.11 和 OpenSSL。直接在本机检查前端时另需 Node.js 22.12 或更高版本。开发配置仅用于虚构数据。
