@@ -1,0 +1,93 @@
+x-demo-limits: &limits
+  cpus: 0.75
+  mem_limit: 512m
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  database:
+    <<: *limits
+    image: insurance-mvp-test-database:latest
+    environment:
+      POSTGRES_DB: investigation_demo
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -d investigation_demo -U postgres"]
+  migrate:
+    <<: *limits
+    image: insurance-mvp-test-api:latest
+    build:
+      target: mvp-demo
+  seed:
+    <<: *limits
+    image: insurance-mvp-test-api:latest
+    command: ["python", "-m", "demo.seed"]
+    environment:
+      DEMO_DATA_ONLY: "yes"
+      MIGRATION_DATABASE_URL: "${MIGRATION_DATABASE_URL:?}"
+      AUTH_ENCRYPTION_KEY: "${AUTH_ENCRYPTION_KEY:?}"
+      DEMO_ADMIN_PASSWORD: "${DEMO_ADMIN_PASSWORD:?}"
+      DEMO_FINANCE_PASSWORD: "${DEMO_FINANCE_PASSWORD:?}"
+      DEMO_INSURER_PASSWORD: "${DEMO_INSURER_PASSWORD:?}"
+      DEMO_SUPERVISOR_PASSWORD: "${DEMO_SUPERVISOR_PASSWORD:?}"
+      DEMO_INVESTIGATOR_PASSWORD: "${DEMO_INVESTIGATOR_PASSWORD:?}"
+      DEMO_ADMIN_TOTP: "${DEMO_ADMIN_TOTP:?}"
+      DEMO_SUPERVISOR_TOTP: "${DEMO_SUPERVISOR_TOTP:?}"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+  api:
+    <<: *limits
+    image: insurance-mvp-test-api:latest
+    build:
+      target: mvp-demo
+    environment:
+      DEMO_DATA_ONLY: "yes"
+      DEMO_FIELD_KEY: "${DEMO_FIELD_KEY:?}"
+      DEMO_FILE_KEY: "${DEMO_FILE_KEY:?}"
+      REPORT_PARSER_SOCKET: /run/demo-parser/worker.sock
+    volumes:
+      - demo-objects:/var/lib/demo-objects
+      - demo-parser:/run/demo-parser:ro
+      - ./.local/demo/public/sample.pdf:/demo/sample.pdf:ro
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      parser:
+        condition: service_healthy
+    restart: unless-stopped
+  parser:
+    <<: *limits
+    image: insurance-mvp-test-api:latest
+    command: ["python", "-m", "demo.worker"]
+    environment:
+      DEMO_DATA_ONLY: "yes"
+      REPORT_PARSER_SOCKET: /run/demo-parser/worker.sock
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 32
+    volumes:
+      - demo-parser:/run/demo-parser
+      - ./.local/demo/public/sample.pdf:/demo/sample.pdf:ro
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev,mode=1777
+    healthcheck:
+      test: ["CMD", "python", "-c", "from pathlib import Path; assert Path('/run/demo-parser/worker.sock').is_socket()"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    restart: unless-stopped
+  gateway:
+    <<: *limits
+    mem_limit: 128m
+    image: insurance-mvp-test-gateway:latest
+    ports: !override
+      - "${DEMO_BIND_ADDRESS:?}:${GATEWAY_PORT:?}:8443"
+    volumes:
+      - ./.local/demo/public:/usr/share/nginx/html/demo:ro
+    restart: unless-stopped
+volumes:
+  demo-objects:
+  demo-parser:
