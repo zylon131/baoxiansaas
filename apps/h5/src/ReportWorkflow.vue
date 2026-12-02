@@ -7,11 +7,12 @@ const props = defineProps<{ task: Task }>()
 const emit = defineEmits<{ changed: [] }>()
 type Outcome = 'all' | 'partial' | 'unavailable'
 type Attachment = { id: string, media_type: string, byte_size: number, status: 'pending' | 'ready' | 'failed', failure?: string }
-type Draft = { outcome: Outcome, description: string, attachments: Attachment[], files_enabled: boolean }
+type Draft = { outcome: Outcome, description: string, attachments: Attachment[], files_enabled: boolean, sample_url?: string | null }
 const outcome = ref<Outcome>('unavailable')
 const description = ref('')
 const files = ref<Attachment[]>([])
 const enabled = ref(false)
+const sampleUrl = ref<string>()
 const loaded = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -46,6 +47,7 @@ async function load() {
     outcome.value = data.outcome
     files.value = data.attachments
     enabled.value = data.files_enabled
+    sampleUrl.value = data.sample_url || undefined
     loaded.value = true
   })
 }
@@ -173,8 +175,10 @@ onUnmounted(() => {
       <textarea id="report-description" v-model.trim="description" :disabled="busy" required maxlength="2000" rows="3"/>
       <template v-if="enabled">
         <label for="report-file">添加附件</label>
-        <input id="report-file" type="file" accept="image/jpeg,image/png,application/pdf" :disabled="busy" @change="selected">
-        <p class="muted">支持 JPG、PNG、PDF，单个最多 30 MB，合计最多 200 MB。</p>
+        <input id="report-file" type="file" :accept="sampleUrl ? 'application/pdf' : 'image/jpeg,image/png,application/pdf'"
+               :disabled="busy" @change="selected">
+        <p v-if="sampleUrl" class="muted">请上传 <a :href="sampleUrl" download>虚构 PDF 样本</a>。</p>
+        <p v-else class="muted">支持 JPG、PNG、PDF，单个最多 30 MB，合计最多 200 MB。</p>
         <progress v-if="progress !== undefined" :value="progress" max="100" aria-label="附件上传进度"/>
         <ul v-if="files.length" class="work-task-list" aria-live="polite">
           <li v-for="(file, index) in files" :key="file.id">

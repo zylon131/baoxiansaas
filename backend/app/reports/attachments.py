@@ -81,7 +81,8 @@ def get_draft(task_id: UUID, request: Request, transaction: ActorTransaction):
                                          draft["sealed_fields"], ("description",)))
         audit(db, actor, request.state.request_id, "report.draft_read", task_id)
     return {**data, "files_enabled": request.app.state.file_storage is not None,
-            "attachments": get_files(db, actor, task_id)}
+            "attachments": get_files(db, actor, task_id),
+            "sample_url": getattr(request.app.state, "demo_sample_url", None)}
 
 
 @router.put("/{task_id}/draft", dependencies=WRITE, status_code=204)

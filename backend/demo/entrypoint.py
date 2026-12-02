@@ -118,6 +118,7 @@ def create_demo_app():
     app.state.file_storage = DemoFileStorage(hashlib.sha256(SAMPLE.read_bytes()).hexdigest(),
                                              DemoKeyProvider("file"), DemoObjects(),
                                              Parser(os.environ["REPORT_PARSER_SOCKET"]))
+    app.state.demo_sample_url = "/demo/sample.pdf"
 
     @app.exception_handler(SampleRequired)
     def sample_required(request, exc):

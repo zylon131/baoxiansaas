@@ -201,13 +201,14 @@ function editDraft() {
   })
 }
 
-function openTask(id: string) {
+function openTask(id: string, refreshList = false) {
   selectedTask.value = undefined
   chosen.value = ''
   cancelReason.value = ''
   confirmDuplicate.value = false
   run(async () => {
     selectedTask.value = await api<Task>(work + '/tasks/' + id)
+    if (refreshList) await reload()
     if (supervisor) {
       const h = selectedTask.value.hospital_id ?? ''
       roster.value = await api<Member[]>(work + '/investigators?hospital_id=' + encodeURIComponent(h))
@@ -417,7 +418,7 @@ onMounted(() => run(reload))
                         :key="selectedTask.id" :task-id="selectedTask.id" />
     </section>
     <TaskReports v-if="selectedTask && (insurer || selectedTask.can_read_report) && ['pending_review','rework','completed','ended','cancelled'].includes(selectedTask.status)"
-                 :key="selectedTask.id" :task="selectedTask" :can-review="insurer" @changed="openTask(selectedTask.id)" />
+                 :key="selectedTask.id" :task="selectedTask" :can-review="insurer" @changed="openTask(selectedTask.id, true)" />
     <DownloadGrants v-if="platform && selectedTask && selectedTask.status !== 'draft'"
                     :key="'download-' + selectedTask.id" :task-id="selectedTask.id" kind="download" />
     <DownloadGrants v-if="platform && selectedTask && selectedTask.status !== 'draft'"
