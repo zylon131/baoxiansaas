@@ -1,0 +1,28 @@
+services:
+  database:
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.3
+    restart: unless-stopped
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=24", "-c", "work_mem=2MB"]
+  migrate:
+    mem_limit: 176m
+    memswap_limit: 176m
+    cpus: 0.35
+  seed:
+    mem_limit: 208m
+    memswap_limit: 208m
+    cpus: 0.35
+  api:
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 0.45
+    command: ["python", "-m", "uvicorn", "demo.entrypoint:create_demo_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--limit-concurrency", "8"]
+  parser:
+    mem_limit: 192m
+    memswap_limit: 192m
+    cpus: 0.5
+  gateway:
+    mem_limit: 40m
+    memswap_limit: 40m
+    cpus: 0.2

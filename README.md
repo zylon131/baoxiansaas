@@ -2,7 +2,7 @@
 
 MVP 候选版已通过隔离 Docker 回归，真实数据试点门禁仍在验收。项目规则、实施方案和实际证据见 [文档总览](docs/INDEX.md)。
 
-公司内网的电脑和手机体验见 [MVP 用户体验](docs/testing/MVP-USER-TEST.md)。
+阿里云 ECS 的电脑和手机体验见 [MVP 用户体验](docs/testing/MVP-USER-TEST.md)。
 
 ## 本地启动
 
