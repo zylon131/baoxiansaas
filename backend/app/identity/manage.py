@@ -35,6 +35,16 @@ class StatusForm(BaseModel):
     active: bool
 
 
+class OrganizationPatchForm(BaseModel):
+    active: bool | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def trim_name(cls, name):
+        return name.strip() if isinstance(name, str) else name
+
+
 class UserForm(BaseModel):
     login: str = Field(pattern=r"^[a-z0-9][a-z0-9_.-]{2,63}$")
     organization_id: UUID
@@ -104,20 +114,35 @@ def add_organization(payload: OrganizationForm, request: Request, transaction: A
 
 @router.patch("/organizations/{organization_id}", dependencies=WRITE)
 def change_organization(
-    organization_id: UUID, payload: StatusForm, request: Request, transaction: ActorTransaction,
+    organization_id: UUID, payload: OrganizationPatchForm, request: Request, transaction: ActorTransaction,
 ):
     db, actor = transaction
     require(actor, "platform_admin")
+    if payload.active is None and payload.name is None:
+        raise HTTPException(422, "请提供需要更新的机构名称或状态。")
+    sets, params = [], {"id": organization_id}
+    if payload.name is not None:
+        sets.append("name = :name")
+        params["name"] = payload.name
+    if payload.active is not None:
+        sets.append("active = :active")
+        params["active"] = payload.active
     item = one(
-        db, """UPDATE identity.organizations SET active = :active WHERE id = :id AND kind <> 'platform'
-               RETURNING id, kind, name, active""", active=payload.active, id=organization_id,
+        db, f"""UPDATE identity.organizations SET {", ".join(sets)} WHERE id = :id AND kind <> 'platform'
+                RETURNING id, kind, name, active""", **params,
     )
     if item is None:
         raise absent("机构")
-    if not payload.active:
+    if payload.active is False:
         execute(db, "SELECT auth.revoke_organization_sessions(:id)", id=organization_id)
-    audit(db, actor, request.state.request_id, "organization.status", organization_id,
-          organization=organization_id, details={"active": payload.active})
+    action = "organization.status" if payload.active is not None and payload.name is None else "organization.update"
+    details = {}
+    if payload.active is not None:
+        details["active"] = payload.active
+    if payload.name is not None:
+        details["renamed"] = True
+    audit(db, actor, request.state.request_id, action, organization_id,
+          organization=organization_id, details=details)
     return item
 
 

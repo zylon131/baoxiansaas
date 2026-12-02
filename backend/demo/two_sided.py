@@ -19,23 +19,34 @@ def configure(restore=False):
             FROM identity.users u JOIN identity.organizations o ON o.id = u.organization_id
             FOR UPDATE OF u
         """)}
-        enabled = {"demo-insurer", "demo-supervisor"}
+        enabled = {"demo-admin", "demo-insurer", "demo-supervisor"}
         demo_logins = {"demo-" + account for account in ACCOUNTS}
         if any(row["active"] for login, row in users.items() if login not in demo_logins):
             raise RuntimeError("Unexpected active accounts in the demo database")
         for account, (org, role) in ACCOUNTS.items():
             login = "demo-" + account
             user = users.get(login)
-            allowed = [{role}, {role, "investigator"}] if account == "supervisor" else [{role}]
+            if account == "supervisor":
+                allowed = [{role}, {role, "investigator"}]
+            elif account == "admin":
+                allowed = [{role}, {role, "finance"}]
+            else:
+                allowed = [{role}]
             if not user or (user["kind"], user["name"]) != ORGS[org] or set(user["roles"]) not in allowed:
                 raise RuntimeError(f"Unexpected demo fixture for {login}")
+        admin_user = users["demo-admin"]
         supervisor = users["demo-supervisor"]
         source = users["demo-investigator"]
         bindings = dict(target=supervisor["id"], source=source["id"], org=supervisor["organization_id"])
         if restore:
             execute(db, "DELETE FROM identity.user_roles WHERE user_id = :target AND role = 'investigator'",
                     target=supervisor["id"])
+            execute(db, "DELETE FROM identity.user_roles WHERE user_id = :target AND role = 'finance'",
+                    target=admin_user["id"])
         else:
+            execute(db, """INSERT INTO identity.user_roles (user_id, organization_id, organization_kind, role)
+                         VALUES (:target, :org, 'platform', 'finance') ON CONFLICT DO NOTHING""",
+                    target=admin_user["id"], org=admin_user["organization_id"])
             execute(db, """INSERT INTO identity.user_roles (user_id, organization_id, organization_kind, role)
                          VALUES (:target, :org, 'investigator', 'investigator') ON CONFLICT DO NOTHING""",
                     target=supervisor["id"], org=supervisor["organization_id"])
@@ -53,7 +64,7 @@ def configure(restore=False):
             active = restore or login in enabled
             execute(db, "UPDATE identity.users SET active = :active WHERE id = :user AND active <> :active",
                     active=active, user=users[login]["id"])
-    print("Demo accounts separated" if restore else "Two demo accounts enabled: demo-insurer, demo-supervisor")
+    print("Demo accounts separated" if restore else "Demo accounts enabled: demo-admin (admin+finance), demo-insurer, demo-supervisor")
 
 
 if __name__ == "__main__":

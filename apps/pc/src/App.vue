@@ -31,6 +31,7 @@ const pageLabels: Record<Page, string> = {
 
 const actionLabels: Record<string, string> = {
   'organization.create': '创建机构',
+  'organization.update': '更新机构信息',
   'organization.status': '变更机构状态',
   'user.create': '创建账号',
   'user.status': '变更账号状态',
@@ -92,6 +93,7 @@ const auditResultFilter = ref<'all' | 'success' | 'denied'>('all')
 
 const formDialogOpen = ref(false)
 const target = ref<User>()
+const targetOrg = ref<Org>()
 const organization = ref('')
 const orgKind = ref<Exclude<Kind, 'platform'>>('insurer')
 const orgName = ref('')
@@ -234,11 +236,12 @@ async function signOut() {
   }
 }
 
-function openForm(user?: User) {
+function openForm(user?: User, org?: Org) {
   target.value = user
+  targetOrg.value = org
   organization.value = user?.organization_id ?? (isAdmin.value ? '' : actor.value?.organization_id ?? '')
-  orgName.value = ''
-  orgKind.value = 'insurer'
+  orgName.value = org?.name ?? ''
+  orgKind.value = org && org.kind !== 'platform' ? org.kind : 'insurer'
   login.value = ''
   password.value = ''
   insurer.value = ''
@@ -255,7 +258,11 @@ async function save() {
   busy.value = true
   try {
     if (page.value === 'organizations') {
-      await api('/api/identity/organizations', 'POST', { name: orgName.value.trim(), kind: orgKind.value })
+      if (targetOrg.value) {
+        await api('/api/identity/organizations/' + targetOrg.value.id, 'PATCH', { name: orgName.value.trim() })
+      } else {
+        await api('/api/identity/organizations', 'POST', { name: orgName.value.trim(), kind: orgKind.value })
+      }
     } else if (page.value === 'partnerships') {
       await api('/api/identity/partnerships', 'POST', { insurer_id: insurer.value, investigator_id: investigator.value })
     } else if (target.value) {
@@ -448,16 +455,18 @@ onMounted(start)
                     <span class="status-pill" :data-status="row.active ? 'completed' : 'cancelled'">{{ row.active ? '启用中' : '已停用' }}</span>
                   </template>
                 </ElTableColumn>
-                <ElTableColumn v-if="isAdmin" label="操作" width="120" align="right">
+                <ElTableColumn v-if="isAdmin" label="操作" width="160" align="right">
                   <template #default="{ row }">
-                    <ElButton
-                      v-if="row.kind !== 'platform'"
-                      :type="row.active ? 'danger' : 'primary'"
-                      link
-                      @click="toggle(row.id, row.active, row.name)"
-                    >
-                      {{ row.active ? '停用' : '启用' }}
-                    </ElButton>
+                    <template v-if="row.kind !== 'platform'">
+                      <ElButton type="primary" link @click="openForm(undefined, row as Org)">编辑名称</ElButton>
+                      <ElButton
+                        :type="row.active ? 'danger' : 'primary'"
+                        link
+                        @click="toggle(row.id, row.active, row.name)"
+                      >
+                        {{ row.active ? '停用' : '启用' }}
+                      </ElButton>
+                    </template>
                   </template>
                 </ElTableColumn>
               </ElTable>
@@ -560,7 +569,7 @@ onMounted(start)
           <!-- Create / Edit Dialog for Organizations, Users, Partnerships -->
           <ElDialog
             v-model="formDialogOpen"
-            :title="target ? `编辑 ${target.login} 的角色` : newLabel.replace(/^\+\s*/, '')"
+            :title="target ? `编辑 ${target.login} 的角色` : targetOrg ? `编辑机构名称 · ${targetOrg.name}` : newLabel.replace(/^\+\s*/, '')"
             width="480px"
             destroy-on-close
           >
@@ -569,7 +578,7 @@ onMounted(start)
                 <ElFormItem label="机构全称" required>
                   <ElInput v-model="orgName" maxlength="120" placeholder="请输入机构名称" />
                 </ElFormItem>
-                <ElFormItem label="机构类型" required>
+                <ElFormItem v-if="!targetOrg" label="机构类型" required>
                   <ElSelect v-model="orgKind" style="width: 100%;">
                     <ElOption label="保险公司" value="insurer" />
                     <ElOption label="调查公司" value="investigator" />
