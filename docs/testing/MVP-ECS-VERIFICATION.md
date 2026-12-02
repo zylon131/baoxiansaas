@@ -2,7 +2,14 @@
 
 这里按版本记录实际执行的测试。当前操作见 [两侧体验指南](MVP-USER-TEST.md)，真实数据试点的待验项见 [W5 集成验收](W5-acceptance.md)。
 
-## 当前版本 · 两侧体验复测 · 2026-12-02
+## 当前版本 · 甲方演示级 UI/UX 升级复测 · 2026-12-02
+
+- 版本 `60de5387a551`。本地 PC、H5 的 `npm run check`（`vue-tsc --noEmit`）与 `npm run build` 零报错通过，后端 `python -m compileall` 通过；本地预演环境完成 6 个核心视图（PC `1440×900` 登录、任务中心、任务抽屉、左右分栏水印审核台、费用看板及 H5 `390×844` 外勤任务）浏览器视觉验收，零控制台报错、零文档及表格横向溢出。
+- 发布包 `executive-ui-60de5387a551.tar.gz`（SHA-256 `d3de3bb80f33df921cf9877fc09b350ccbcee835cc76951a3cea5db280d02ef4`）上传至指定 ECS `/opt/insurance-mvp-acceptance`，以第六层覆盖文件 `compose.demo.executive-ui.yaml` 仅重建 `api` 与 `gateway` 容器至 `60de5387a551`，保留原 `database`、`parser` 数据卷与既有两侧测试账号。
+- ECS `nginx -t` 通过，容器稳态总内存约 176 MiB（可用内存 595 MiB，Swap 0 MiB）。ECS 侧与本机测试出口使用测试 CA 复查 HTTPS：`https://8.130.50.140:8843/api/health`、`/pc/`、`/h5/`、新版哈希静态资源（`index-BouE4YkT.js` / `index-lK54sgfq.css` / `index-BiczFQid.js` / `index-L_qcg2y6.css`）及 `/demo/sample.pdf` 均返回 200。
+- `host-before.tsv` 与 `releases/60de5387a551/host-after.tsv` `diff` 完全一致，阿里云原有两个容器（`wenxue` 与 `shiguang-archived-20261127`）的 ID、状态、启动时间和重启次数未受任何影响。完整独立 PostgreSQL `pytest` 回归记为待在具备独立 `_test` 库环境时复跑。
+
+## 历史验证 · 两侧体验复测 · 2026-12-02
 
 - 版本 `4d7e9c77e0da`。PC、H5 类型检查和构建通过。后端 Python 编译及 Docker 镜像导入通过。阿里云受限公网 HTTPS 的 PC、H5、静态资源、样本 PDF 和健康接口返回 200。
 - Chromium 用两套会话完成虚构任务 `T-3c9ac2e95a714c2bb9f1fcd004446438`。保险侧建案发单、预览两页、审核，调查侧通过验证器登录后自领、在同一电脑任务详情上传和提交。用同一调查侧会话在移动视口打开 H5 也能找到该任务。手机真机体验待执行。
