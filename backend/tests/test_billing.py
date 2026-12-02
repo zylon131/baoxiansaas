@@ -1,4 +1,5 @@
 from csv import DictReader
+from decimal import Decimal
 from io import StringIO
 from secrets import token_urlsafe
 from uuid import uuid4
@@ -68,7 +69,7 @@ def test_prices_approve_adjusted_reward_and_export(installation, clients, report
     export = send(insurer, app, "POST", bill + "/fees/export" + day, {})
     assert export.status_code == 200
     rows = list(DictReader(StringIO(export.content.decode("utf-8-sig"))))
-    assert sum(int(row["委托费（分）"]) for row in rows) == own["totals"]["insurance_cents"]
+    assert sum(int(Decimal(row["委托费（元）"]) * 100) for row in rows) == own["totals"]["insurance_cents"]
     assert rows[0]["任务编号"] == own["rows"][0]["task_number"]
     assert "伤员" not in export.text and "联系方式" not in export.text
 

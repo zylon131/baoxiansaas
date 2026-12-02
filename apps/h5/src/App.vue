@@ -1,23 +1,42 @@
 <script setup lang="ts">
-import { Button as VanButton } from 'vant'
 import { onMounted, ref } from 'vue'
+import { Button as VanButton, Tabbar as VanTabbar, TabbarItem as VanTabbarItem, showConfirmDialog, showToast } from 'vant'
 import Login from '../../shared/Login.vue'
 import MyTasks from './MyTasks.vue'
 import FeeWorkspace from '../../shared/FeeWorkspace.vue'
 import { api, ApiError, message, type Actor } from '../../shared/api'
 
 const actor = ref<Actor>()
+const orgName = ref('')
 const pending = ref(true)
 const loggingOut = ref(false)
 const error = ref('')
 const page = ref<'tasks' | 'fees'>('tasks')
+const taskCount = ref(0)
+
+async function loadOrg(session: Actor) {
+  try {
+    const orgs = await api<{ id: string, name: string }[]>('/api/identity/organizations')
+    orgName.value = orgs.find(o => o.id === session.organization_id)?.name ?? ''
+  } catch {
+    orgName.value = ''
+  }
+}
+
+async function onSignedIn(session: Actor) {
+  actor.value = session
+  await loadOrg(session)
+}
 
 async function load() {
   pending.value = true
   error.value = ''
   try {
     const session = await api<Actor>('/api/auth/me')
-    if (session.roles.includes('investigator')) actor.value = session
+    if (session.roles.includes('investigator')) {
+      actor.value = session
+      await loadOrg(session)
+    }
   } catch (err) {
     if (!(err instanceof ApiError && err.status === 401)) error.value = message(err)
   } finally {
@@ -26,12 +45,25 @@ async function load() {
 }
 
 async function signOut() {
+  try {
+    await showConfirmDialog({
+      title: '退出登录',
+      message: '确认退出当前调查员账号吗？',
+      confirmButtonText: '确认退出',
+      cancelButtonText: '取消',
+    })
+  } catch {
+    return
+  }
   loggingOut.value = true
   error.value = ''
   try {
     await api('/api/auth/logout', 'POST')
     actor.value = undefined
+    orgName.value = ''
+    taskCount.value = 0
     page.value = 'tasks'
+    showToast('已安全退出')
   } catch (err) {
     error.value = message(err)
   } finally {
@@ -43,28 +75,51 @@ onMounted(load)
 </script>
 
 <template>
-  <main v-if="pending" class="workspace" aria-live="polite">正在检查登录状态</main>
-  <main v-else-if="error && !actor" class="workspace">
-    <p class="error" role="alert">{{ error }}</p>
-    <VanButton @click="load">重试</VanButton>
+  <main v-if="pending" style="min-height: 100svh; display: grid; place-items: center; color: var(--ink-muted);">
+    正在校验会话…
   </main>
-  <Login v-else-if="!actor" mobile @signed-in="actor = $event" />
+
+  <main v-else-if="error && !actor" class="mobile-body" style="max-width: 440px; margin: 40px auto;">
+    <div class="mobile-card" style="display: grid; gap: 14px;">
+      <div class="alert-box alert-box--error" role="alert">{{ error }}</div>
+      <VanButton type="primary" block @click="load">重试连接</VanButton>
+    </div>
+  </main>
+
+  <Login v-else-if="!actor" mobile @signed-in="onSignedIn" />
+
   <div v-else class="mobile-shell">
-    <header class="topbar">
+    <header class="mobile-header">
       <div class="brand-lockup">
-        <div class="brand-mark" aria-hidden="true"><span></span></div>
-        <div><h1>调查员工作台</h1><p>{{ actor.login }}</p></div>
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="m9 12 2 2 4-4"/>
+          </svg>
+        </div>
+        <div style="min-width: 0;">
+          <div class="brand-title">调查员工作台</div>
+          <div class="brand-sub" style="display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+            {{ orgName ? `${orgName} · ` : '' }}{{ actor.login }}
+          </div>
+        </div>
       </div>
-      <VanButton :loading="loggingOut" @click="signOut">退出登录</VanButton>
+      <VanButton size="small" plain :loading="loggingOut" @click="signOut">退出</VanButton>
     </header>
-    <main class="workspace">
-      <nav class="mobile-tabs" aria-label="调查员工作台">
-        <button class="nav-button" :aria-current="page === 'tasks' ? 'page' : undefined" @click="page = 'tasks'">我的任务</button>
-        <button class="nav-button" :aria-current="page === 'fees' ? 'page' : undefined" @click="page = 'fees'">{{ actor.roles.includes('supervisor') ? '调查费用' : '本人费用' }}</button>
-      </nav>
-      <MyTasks v-if="page === 'tasks'" />
+
+    <main class="mobile-body">
+      <div v-if="error" class="alert-box alert-box--error" role="alert" style="margin-bottom: 12px;">{{ error }}</div>
+      <MyTasks v-if="page === 'tasks'" @count-change="taskCount = $event" />
       <FeeWorkspace v-else :actor="actor" mobile />
-      <p v-if="error" class="error" role="alert">{{ error }}</p>
     </main>
+
+    <VanTabbar v-model="page" fixed safe-area-inset-bottom :border="true" style="max-width: 540px; left: 50%; transform: translateX(-50%);">
+      <VanTabbarItem name="tasks" icon="orders-o" :badge="taskCount > 0 ? taskCount : undefined">
+        我的任务
+      </VanTabbarItem>
+      <VanTabbarItem name="fees" icon="balance-o">
+        {{ actor.roles.includes('supervisor') ? '调查费用' : '本人报酬' }}
+      </VanTabbarItem>
+    </VanTabbar>
   </div>
 </template>

@@ -48,11 +48,17 @@ class CancelForm(Trimmed):
     reason: str = Field(min_length=1, max_length=500)
 
 
+def escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def limited_view(item: dict, roles: list[str]) -> dict:
     view = {key: item[key] for key in SUMMARY.split(", ")}
     view["overdue"] = item["status"] not in TERMINAL and item["due_at"] < datetime.now(timezone.utc)
     if "insurer_staff" in roles:
         view.update({key: item[key] for key in ("case_id", "injured_id", "hospital_id", "investigator_org_id", "assignee_id")})
+        if "case_number" in item and item["case_number"] is not None:
+            view["case_number"] = item["case_number"]
     elif "supervisor" in roles or "investigator" in roles:
         view["hospital_id"] = item["hospital_id"]
         if "supervisor" in roles:
@@ -97,17 +103,20 @@ def tasks(transaction: ActorTransaction, number: str | None = None, status: Task
     filters, params = [], {}
     if mine:
         require(actor, "investigator")
-        filters.append("assignee_id = :actor AND investigator_org_id = :org AND status = ANY(:active)")
+        filters.append("t.assignee_id = :actor AND t.investigator_org_id = :org AND t.status = ANY(:active)")
         params.update(actor=actor["id"], org=actor["organization_id"], active=list(ASSIGNED_ACTIVE))
-    if number:
-        filters.append("task_number = :number")
-        params["number"] = number
+    if number and number.strip():
+        filters.append(r"t.task_number ILIKE :number ESCAPE '\'")
+        params["number"] = f"%{escape_like(number.strip())}%"
     if status:
-        filters.append("status = :status")
+        filters.append("t.status = :status")
         params["status"] = status
     where = "WHERE " + " AND ".join(filters) if filters else ""
-    rows = many(db, f"""SELECT {SUMMARY}, case_id, injured_id, hospital_id, investigator_org_id, assignee_id
-                       FROM work.tasks {where} ORDER BY created_at DESC, id LIMIT 100""", **params)
+    summary_cols = ", ".join(f"t.{col}" for col in SUMMARY.split(", "))
+    rows = many(db, f"""SELECT {summary_cols}, t.case_id, t.injured_id, t.hospital_id, t.investigator_org_id,
+                               t.assignee_id, c.case_number
+                       FROM work.tasks t LEFT JOIN work.cases c ON c.id = t.case_id
+                       {where} ORDER BY t.created_at DESC, t.id LIMIT 100""", **params)
     return [limited_view(item, actor["roles"]) for item in rows]
 
 
@@ -115,8 +124,11 @@ def tasks(transaction: ActorTransaction, number: str | None = None, status: Task
 def task_detail(task_id: UUID, request: Request, transaction: ActorTransaction):
     db, actor = transaction
     require(actor, *READ)
-    item = one(db, f"""SELECT {SUMMARY}, insurer_id, case_id, injured_id, hospital_id, investigator_org_id, assignee_id
-                      FROM work.tasks WHERE id = :id""", id=task_id)
+    summary_cols = ", ".join(f"t.{col}" for col in SUMMARY.split(", "))
+    item = one(db, f"""SELECT {summary_cols}, t.insurer_id, t.case_id, t.injured_id, t.hospital_id,
+                              t.investigator_org_id, t.assignee_id, c.case_number
+                      FROM work.tasks t LEFT JOIN work.cases c ON c.id = t.case_id
+                      WHERE t.id = :id""", id=task_id)
     if item is None:
         raise absent("任务")
 

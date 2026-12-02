@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { Button as VanButton, Empty as VanEmpty, Loading as VanLoading, Tag as VanTag, showToast } from 'vant'
 import ReportWorkflow from '../../shared/ReportWorkflow.vue'
 import { api, message } from '../../shared/api'
-import { localTime, taskStatuses, taskTypes, type Hospital, type Task } from '../../shared/work'
+import { copyText, formatDateTime, shortTaskNumber, taskStatuses, taskTypes, type Hospital, type Task } from '../../shared/work'
+
+const emit = defineEmits<{ countChange: [count: number] }>()
 
 const tasks = ref<Task[]>([])
 const hospitals = ref<Hospital[]>([])
@@ -10,26 +13,33 @@ const current = ref<Task>()
 const error = ref('')
 const busy = ref(false)
 
+const hospitalName = (id?: string) => hospitals.value.find(item => item.id === id)?.name ?? '待确认医院'
+const overdueCount = computed(() => tasks.value.filter(t => t.overdue).length)
+
 async function refresh() {
   busy.value = true
   error.value = ''
   current.value = undefined
   try {
-    [tasks.value, hospitals.value] = await Promise.all([
-      api<Task[]>('/api/work/tasks?mine=true'), api<Hospital[]>('/api/work/hospitals'),
+    const [taskList, hospitalList] = await Promise.all([
+      api<Task[]>('/api/work/tasks?mine=true'),
+      api<Hospital[]>('/api/work/hospitals'),
     ])
+    tasks.value = taskList
+    hospitals.value = hospitalList
+    emit('countChange', taskList.length)
   } catch (err) {
     tasks.value = []
+    emit('countChange', 0)
     error.value = message(err)
   } finally {
     busy.value = false
   }
 }
 
-async function detail(id: string) {
+async function openDetail(id: string) {
   busy.value = true
   error.value = ''
-  current.value = undefined
   try {
     current.value = await api<Task>('/api/work/tasks/' + id)
   } catch (err) {
@@ -39,45 +49,138 @@ async function detail(id: string) {
   }
 }
 
+async function copyNo(num: string) {
+  if (await copyText(num)) showToast('已复制任务编号')
+}
+
 onMounted(refresh)
 </script>
 
 <template>
-  <section class="panel">
-    <div class="toolbar">
-      <h2>{{ current ? '任务详情' : '我的任务' }}</h2>
-      <button class="secondary" :disabled="busy" @click="refresh">{{ current ? '返回任务列表' : '刷新' }}</button>
-    </div>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <p v-if="busy" aria-live="polite">正在读取任务</p>
-    <div v-else-if="current" class="task-detail">
-      <p class="mono">{{ current.task_number }}</p>
-      <dl class="work-definition">
-        <dt>状态</dt><dd><span class="status-pill" :data-status="current.status">{{ taskStatuses[current.status] }}</span></dd>
-        <dt>医院</dt><dd>{{ hospitals.find(item => item.id === current?.hospital_id)?.name ?? '—' }}</dd>
-        <dt>截止时间</dt><dd>{{ localTime(current.due_at) }} {{ current.overdue ? '已超期' : '' }}</dd>
-        <template v-if="current.department"><dt>科室或病区</dt><dd>{{ current.department }}</dd></template>
-        <template v-if="current.injured_contact"><dt>伤员</dt><dd>{{ current.injured_contact.name }}</dd></template>
-        <template v-if="current.injured_contact?.phone || current.contact">
-          <dt>联系方式</dt><dd>{{ current.contact || current.injured_contact?.phone }}</dd>
-        </template>
-        <dt>调查要求</dt><dd>{{ current.instructions }}</dd>
-      </dl>
-      <ReportWorkflow :key="current.id" :task="current" @changed="detail(current.id)" />
-      <button class="secondary" @click="detail(current.id)">刷新详情</button>
-    </div>
-    <p v-else-if="!tasks.length && !error" class="muted">当前没有分配给您的任务。</p>
-    <ul v-else class="work-task-list">
-      <li v-for="task in tasks" :key="task.id">
-        <button class="secondary" @click="detail(task.id)">
-          <span class="mobile-task-heading">
-            <strong>{{ taskTypes[task.task_type] }}调查</strong>
+  <div>
+    <!-- Task Detail View -->
+    <template v-if="current">
+      <div class="mobile-card">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;">
+          <VanButton size="small" plain icon="arrow-left" @click="refresh">返回列表</VanButton>
+          <VanButton size="small" plain icon="replay" :loading="busy" @click="openDetail(current.id)">刷新状态</VanButton>
+        </div>
+
+        <div v-if="error" class="alert-box alert-box--error" style="margin-bottom: 12px;">{{ error }}</div>
+
+        <div class="mobile-detail-hero">
+          <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;">
+            <div>
+              <div style="font-size: 17px; font-weight: 600; color: var(--ink); line-height: 24px;">
+                {{ hospitalName(current.hospital_id) }}
+              </div>
+              <div style="display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap;">
+                <VanTag type="primary" plain>{{ taskTypes[current.task_type] }}</VanTag>
+                <button type="button" class="task-id-code" style="cursor: pointer;" @click="copyNo(current.task_number)">
+                  {{ shortTaskNumber(current.task_number) }} · 复制
+                </button>
+              </div>
+            </div>
+            <span class="status-pill" :data-status="current.status">{{ taskStatuses[current.status] }}</span>
+          </div>
+        </div>
+
+        <div class="info-grid" style="margin-top: 14px;">
+          <div>
+            <div class="info-item__label">要求截止时间</div>
+            <div class="info-item__value tabular" :class="current.overdue ? 'text-danger' : ''">
+              {{ formatDateTime(current.due_at) }}
+              <span v-if="current.overdue" class="overdue-badge">已超期</span>
+            </div>
+          </div>
+          <div v-if="current.department">
+            <div class="info-item__label">科室 / 病区</div>
+            <div class="info-item__value">{{ current.department }}</div>
+          </div>
+          <div v-if="current.injured_contact">
+            <div class="info-item__label">伤员姓名</div>
+            <div class="info-item__value">{{ current.injured_contact.name }}</div>
+          </div>
+          <div v-if="current.contact || current.injured_contact?.phone">
+            <div class="info-item__label">联系途径</div>
+            <div class="info-item__value">{{ current.contact || current.injured_contact?.phone }}</div>
+          </div>
+          <div class="info-item--full">
+            <div class="info-item__label">保险委托调查要求</div>
+            <div class="info-item__value">{{ current.instructions || '—' }}</div>
+          </div>
+        </div>
+
+        <ReportWorkflow :key="current.id" :task="current" @changed="openDetail(current.id)" />
+      </div>
+    </template>
+
+    <!-- Task List View -->
+    <template v-else>
+      <div class="mobile-summary-bar">
+        <div>
+          <div style="font-size: 15px; font-weight: 600; color: var(--ink);">我的在途任务（{{ tasks.length }}）</div>
+          <div class="muted" style="font-size: 12px; margin-top: 2px;">
+            {{ overdueCount > 0 ? `其中 ${overdueCount} 单已超期，请优先跟进` : '点击任务卡片进入现场报告上传' }}
+          </div>
+        </div>
+        <VanButton size="small" plain icon="replay" :loading="busy" @click="refresh">刷新</VanButton>
+      </div>
+
+      <div v-if="error" class="alert-box alert-box--error" style="margin-bottom: 12px;">{{ error }}</div>
+
+      <div v-if="busy && !tasks.length" style="padding: 48px 0; text-align: center;">
+        <VanLoading size="24px" vertical>正在读取在途任务…</VanLoading>
+      </div>
+
+      <div v-else-if="!tasks.length" class="mobile-card">
+        <VanEmpty description="当前暂无分配给您的在途调查任务">
+          <VanButton size="small" type="primary" plain @click="refresh">重新检查派单</VanButton>
+        </VanEmpty>
+      </div>
+
+      <div v-else style="display: grid; gap: 10px;">
+        <button
+          v-for="task in tasks"
+          :key="task.id"
+          type="button"
+          class="mobile-task-card"
+          @click="openDetail(task.id)"
+        >
+          <div class="mobile-task-top">
+            <span class="mobile-task-hospital">{{ hospitalName(task.hospital_id) }}</span>
             <span class="status-pill" :data-status="task.status">{{ taskStatuses[task.status] }}</span>
-          </span>
-          <span class="mono muted">{{ task.task_number }}</span>
-          <span class="muted">{{ localTime(task.due_at) }} {{ task.overdue ? '已超期' : '' }}</span>
+          </div>
+
+          <div class="mobile-task-meta">
+            <VanTag type="primary" plain>{{ taskTypes[task.task_type] }}</VanTag>
+            <span class="tabular" :class="task.overdue ? 'text-danger' : ''">
+              截止：{{ formatDateTime(task.due_at) }}
+            </span>
+            <span v-if="task.overdue" class="overdue-badge" style="margin-left: 0;">已超期</span>
+          </div>
+
+          <div style="display: flex; align-items: center; justify-content: space-between; padding-top: 6px; border-top: 1px solid var(--border); font-size: 12px;">
+            <span class="mono muted">{{ shortTaskNumber(task.task_number) }}</span>
+            <span style="color: var(--primary); font-weight: 500;">
+              {{ task.status === 'in_progress' ? '去上传报告 ›' : task.status === 'rework' ? '去处理驳回 ›' : '查看详情 ›' }}
+            </span>
+          </div>
         </button>
-      </li>
-    </ul>
-  </section>
+      </div>
+    </template>
+  </div>
 </template>
+
+<style scoped>
+.mobile-summary-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 14px 16px; border-radius: 12px; margin-bottom: 12px;
+  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-sm);
+}
+.mobile-detail-hero {
+  padding: 14px; border-radius: 10px;
+  background: linear-gradient(180deg, #f8fbff 0%, #ffffff 100%);
+  border: 1px solid var(--primary-border);
+}
+</style>

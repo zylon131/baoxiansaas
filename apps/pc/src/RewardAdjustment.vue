@@ -1,28 +1,35 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { ElButton, ElForm, ElFormItem, ElInput, ElInputNumber, ElMessage } from 'element-plus'
 import { api, message } from '../../shared/api'
+import { formatYuan, yuanToCents } from '../../shared/work'
 
 const props = defineProps<{ taskId: string }>()
-const cents = ref<number | ''>('')
+const yuan = ref<number>(0)
 const reason = ref('')
 const busy = ref(false)
-const error = ref('')
-const notice = ref('')
+const open = ref(false)
+const lastChange = ref('')
 
 async function adjust() {
-  if (busy.value || cents.value === '') return
+  if (busy.value) return
+  if (!reason.value.trim()) {
+    ElMessage.warning('请填写特殊报酬调整原因。')
+    return
+  }
   busy.value = true
-  error.value = ''
-  notice.value = ''
   try {
     const change = await api<{ previous_cents: number, cents: number }>(
-      '/api/billing/prices/tasks/' + props.taskId + '/reward', 'POST', { cents: cents.value, reason: reason.value },
+      '/api/billing/prices/tasks/' + props.taskId + '/reward',
+      'POST',
+      { cents: yuanToCents(yuan.value), reason: reason.value.trim() },
     )
-    notice.value = '本次派单报酬已从 ' + change.previous_cents + ' 分调整为 ' + change.cents + ' 分。'
-    cents.value = ''
+    lastChange.value = `已从 ${formatYuan(change.previous_cents)} 调整为 ${formatYuan(change.cents)}`
+    ElMessage.success(`本次派单报酬${lastChange.value}`)
     reason.value = ''
+    open.value = false
   } catch (err) {
-    error.value = message(err)
+    ElMessage.error(message(err))
   } finally {
     busy.value = false
   }
@@ -30,16 +37,38 @@ async function adjust() {
 </script>
 
 <template>
-  <details>
-    <summary>调整本次派单报酬</summary>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <p v-if="notice" class="muted" role="status">{{ notice }}</p>
-    <form class="inline-form" @submit.prevent="adjust">
-      <label for="adjust-cents">调整后的报酬（分）</label>
-      <input id="adjust-cents" v-model.number="cents" type="number" min="0" max="1000000000" step="1" required :disabled="busy">
-      <label for="adjust-reason">调整原因</label>
-      <textarea id="adjust-reason" v-model.trim="reason" rows="2" maxlength="500" required :disabled="busy"/>
-      <button class="secondary" :disabled="busy">保存本次调整</button>
-    </form>
-  </details>
+  <section class="surface-card" style="margin-top: 16px;">
+    <div class="card-head" style="margin-bottom: 8px;">
+      <div>
+        <h3>特殊派单报酬调整</h3>
+        <span class="card-head__meta">仅影响当前派单执行人结算，不影响机构标准价与历史快照</span>
+      </div>
+      <ElButton size="small" @click="open = !open">{{ open ? '收起' : '调整本次报酬' }}</ElButton>
+    </div>
+
+    <div v-if="lastChange" class="alert-box alert-box--success" style="margin-bottom: 10px;">
+      <span>{{ lastChange }}（已记审计日志）</span>
+    </div>
+
+    <ElForm v-if="open" label-position="top" style="margin-top: 12px;" @submit.prevent="adjust">
+      <ElFormItem label="调整后报酬（人民币 · 元）" required>
+        <ElInputNumber
+          v-model="yuan"
+          :min="0"
+          :max="10000000"
+          :precision="2"
+          :step="5"
+          controls-position="right"
+          style="width: 240px;"
+        />
+      </ElFormItem>
+      <ElFormItem label="授权调整原因" required>
+        <ElInput v-model="reason" type="textarea" :rows="2" maxlength="500" placeholder="如：跨区偏远医院加急交通补贴" />
+      </ElFormItem>
+      <div style="display: flex; gap: 8px;">
+        <ElButton type="primary" :loading="busy" @click="adjust">保存本次调整</ElButton>
+        <ElButton @click="open = false">取消</ElButton>
+      </div>
+    </ElForm>
+  </section>
 </template>

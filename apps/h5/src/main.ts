@@ -1,5 +1,5 @@
 import { createApp } from 'vue'
-import 'vant/es/button/style'
+import 'vant/lib/index.css'
 import '../../shared/style.css'
 import App from './App.vue'
 

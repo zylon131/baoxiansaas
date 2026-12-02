@@ -1,5 +1,6 @@
 import csv
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 from io import StringIO
 from typing import Annotated
 from uuid import UUID
@@ -108,21 +109,34 @@ def organizations(transaction: ActorTransaction):
     return many(db, "SELECT * FROM billing.financial_orgs()")
 
 
+def format_yuan(cents: int) -> str:
+    return f"{Decimal(cents) / Decimal(100):.2f}"
+
+
 @router.post("/export", dependencies=WRITE)
 def export_fees(filters: Filters, request: Request, transaction: ActorTransaction):
     db, actor = transaction
     rows, amounts, _ = fee_rows(db, actor, filters, export=True)
     include_orgs = actor["organization_kind"] == "platform"
+    org_names = (
+        {item["id"]: item["name"] for item in many(db, "SELECT * FROM billing.financial_orgs()")}
+        if include_orgs else {}
+    )
     output = StringIO(newline="")
     out = csv.writer(output)
-    org_headers = ["保险机构编号", "调查机构编号"] if include_orgs else []
+    org_headers = ["保险机构", "调查机构"] if include_orgs else []
     out.writerow(["任务编号", "调查类型", "审核完成时间（北京时间）", *org_headers,
-                  *(AMOUNTS[key] + "（分）" for key in amounts)])
+                  *(AMOUNTS[key] + "（元）" for key in amounts)])
     for row in rows:
         item = reportable(row)
-        orgs = [row["insurer_id"], row["investigator_org_id"]] if include_orgs else []
+        orgs = (
+            [org_names.get(row["insurer_id"], str(row["insurer_id"])),
+             org_names.get(row["investigator_org_id"], str(row["investigator_org_id"]))]
+            if include_orgs else []
+        )
         out.writerow([item["task_number"], TASK_LABELS[row["task_type"]],
-                      row["completed_at"].astimezone(LOCAL_ZONE).isoformat(), *orgs, *(row[amount] for amount in amounts)])
+                      row["completed_at"].astimezone(LOCAL_ZONE).strftime("%Y-%m-%d %H:%M"),
+                      *orgs, *(format_yuan(row[amount]) for amount in amounts)])
     audit(db, actor, request.state.request_id, "billing.export", actor["organization_id"],
           details={"rows": len(rows), "start": filters["start"].date().isoformat(),
                    "end": (filters["end"] - timedelta(days=1)).date().isoformat(),

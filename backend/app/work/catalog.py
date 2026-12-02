@@ -147,14 +147,33 @@ def set_coverage(user_id: UUID, payload: CoverageForm, request: Request, transac
     return {"hospital_ids": payload.hospital_ids}
 
 
+def escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def mask_person_name(name: str) -> str:
+    text = name.strip()
+    if len(text) <= 1:
+        return text
+    if len(text) == 2:
+        return text[0] + "*"
+    return text[0] + "*" * min(len(text) - 2, 3) + text[-1]
+
+
 @router.get("/cases")
 def cases(transaction: ActorTransaction, number: str | None = None):
     db, actor = transaction
     require(actor, "insurer_staff")
-    params = {"number": number}
-    condition = "WHERE case_number = :number" if number else ""
-    return many(db, f"""SELECT id, case_number, owner_id, accident_date, created_at
-                       FROM work.cases {condition} ORDER BY created_at DESC, id LIMIT 100""", **params)
+    if number and number.strip():
+        params = {"number": f"%{escape_like(number.strip())}%"}
+        condition = r"WHERE c.case_number ILIKE :number ESCAPE '\'"
+    else:
+        params = {}
+        condition = ""
+    return many(db, f"""SELECT c.id, c.case_number, c.owner_id, c.accident_date, c.created_at,
+                               (SELECT count(*) FROM work.injured i WHERE i.case_id = c.id) AS injured_count,
+                               (SELECT count(*) FROM work.tasks t WHERE t.case_id = c.id) AS task_count
+                       FROM work.cases c {condition} ORDER BY c.created_at DESC, c.id LIMIT 100""", **params)
 
 
 @router.post("/cases", status_code=201, dependencies=WRITE)
@@ -199,12 +218,30 @@ def owned_case(db, case_id: UUID):
 
 
 @router.get("/cases/{case_id}/injured")
-def injured(case_id: UUID, transaction: ActorTransaction):
+def injured(case_id: UUID, request: Request, transaction: ActorTransaction):
     db, actor = transaction
     require(actor, "insurer_staff")
     owned_case(db, case_id)
-    return many(db, """SELECT id, hospital_id, created_at FROM work.injured
+    rows = many(db, """SELECT id, insurer_id, hospital_id, created_at, sealed_fields FROM work.injured
                        WHERE case_id = :id ORDER BY created_at, id LIMIT 100""", id=case_id)
+    crypto = request.app.state.fields
+    opened = False
+    result = []
+    for row in rows:
+        insurer_id = row.pop("insurer_id")
+        sealed = row.pop("sealed_fields")
+        masked = None
+        if crypto is not None and isinstance(sealed, dict) and sealed.get("fields"):
+            try:
+                private = crypto.open(insurer_id, row["id"], "injury", sealed, ("name",))
+                masked = mask_person_name(private["name"])
+                opened = True
+            except CryptographyUnavailable:
+                masked = None
+        result.append({**row, "masked_name": masked})
+    if opened:
+        audit(db, actor, request.state.request_id, "injury.list", case_id, details={"count": len(result)})
+    return result
 
 
 @router.get("/injured/{injured_id}")

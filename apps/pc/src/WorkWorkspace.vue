@@ -1,467 +1,1249 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import {
+  ElButton, ElCheckbox, ElCheckboxGroup, ElDialog, ElDrawer, ElEmpty,
+  ElForm, ElFormItem, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect,
+  ElStep, ElSteps, ElSwitch, ElTable, ElTableColumn, ElTag, ElTimeline, ElTimelineItem, ElTooltip,
+} from 'element-plus'
 import TaskReports from './TaskReports.vue'
 import DownloadGrants from './DownloadGrants.vue'
 import RewardAdjustment from './RewardAdjustment.vue'
 import ReportWorkflow from '../../shared/ReportWorkflow.vue'
 import { api, ApiError, message, type Actor } from '../../shared/api'
-import { localTime, taskStatuses, taskTypes, terminal, type Hospital, type Task, type TaskStatus, type TaskType } from '../../shared/work'
+import {
+  copyText, formatDateTime, historyActionLabels, shortTaskNumber,
+  taskStatuses, taskStepIndex, taskTypeShort, taskTypes, terminal,
+  type Hospital, type Task, type TaskStatus, type TaskType,
+} from '../../shared/work'
 
 const props = defineProps<{ actor: Actor }>()
+const emit = defineEmits<{ pendingCount: [count: number] }>()
+
 const platform = props.actor.roles.includes('platform_admin')
 const insurer = props.actor.roles.includes('insurer_staff')
 const supervisor = props.actor.roles.includes('supervisor')
 const investigator = props.actor.roles.includes('investigator')
-type Area = 'hospitals' | 'cases' | 'tasks' | 'coverage'
-type Case = { id: string, case_number: string, accident_date?: string }
-type Injury = { id: string, hospital_id: string, name?: string, phone?: string, notes?: string }
+
+type Area = 'tasks' | 'cases' | 'hospitals' | 'coverage'
+type CaseItem = { id: string, case_number: string, accident_date?: string | null, injured_count?: number, task_count?: number }
+type Injury = { id: string, hospital_id: string, masked_name?: string | null, name?: string, phone?: string, notes?: string }
 type Member = { id: string, login: string, hospital_ids: string[], covers_hospital: boolean }
-const areaLabels: Record<Area, string> = { hospitals: '医院目录', cases: '案件', tasks: '任务', coverage: '医院覆盖' }
-const areas: Area[] = platform ? ['hospitals', 'tasks'] : insurer ? ['cases', 'tasks'] : ['tasks', 'coverage']
-const area = ref<Area>(areas[0]!)
+
+const areaLabels: Record<Area, string> = {
+  tasks: platform ? '全平台任务进度' : supervisor ? '受托任务中心' : '任务中心',
+  cases: '案件与伤员',
+  hospitals: '医院目录',
+  coverage: '调查员医院覆盖',
+}
+const areas: Area[] = platform ? ['tasks', 'hospitals'] : insurer ? ['tasks', 'cases'] : ['tasks', 'coverage']
+const area = ref<Area>('tasks')
+
 const hospitals = ref<Hospital[]>([])
-const cases = ref<Case[]>([])
-const tasks = ref<Task[]>([])
+const cases = ref<CaseItem[]>([])
+const allTasks = ref<Task[]>([])
 const roster = ref<Member[]>([])
 const partners = ref<{ id: string, name: string }[]>([])
 const injuries = ref<Injury[]>([])
-const selectedCase = ref<Case>()
-const selectedTask = ref<Task>()
+
 const busy = ref(false)
+const detailBusy = ref(false)
 const error = ref('')
-const errorNotice = ref<HTMLElement>()
-const success = ref('')
-const number = ref('')
-const status = ref<TaskStatus | ''>('')
-const hospital = ref({ id: '', name: '', active: true })
-const caseForm = ref({ id: '', case_number: '', accident_date: '' })
-const injury = ref({ id: '', name: '', hospital_id: '', phone: '', notes: '' })
-const editingTask = ref('')
-const draft = ref({ injured_id: '', hospital_id: '', investigator_org_id: '', task_type: 'initial' as TaskType,
-                   due_at: '', contact: '', department: '', instructions: '', notes: '' })
-const member = ref('')
-const hospitalCoverage = ref<string[]>([])
-const chosen = ref('')
+const numberFilter = ref('')
+const statusFilter = ref<TaskStatus | ''>('')
+const kpiMode = ref<'all' | 'focus' | 'active' | 'done' | 'overdue'>('all')
+
+// Drawers & Modals
+const taskDrawerOpen = ref(false)
+const selectedTask = ref<Task>()
+const cancelDialogOpen = ref(false)
 const cancelReason = ref('')
-const confirmDuplicate = ref(false)
-const availableHospitals = computed(() => hospitals.value.filter(item => item.active))
-const selfDispatch = computed(() => investigator && roster.value.length === 1 && roster.value[0]?.id === props.actor.id)
-const dispatchLabel = computed(() => {
-  if (selectedTask.value?.status === 'pending_dispatch') return selfDispatch.value ? '派给自己' : '派单'
-  return selfDispatch.value ? '转派给自己' : '转派'
+
+const caseDialogOpen = ref(false)
+const caseForm = ref({ id: '', case_number: '', accident_date: '' })
+
+const caseDrawerOpen = ref(false)
+const selectedCase = ref<CaseItem>()
+
+const injuryDialogOpen = ref(false)
+const injuryForm = ref({ id: '', name: '', hospital_id: '', phone: '', notes: '' })
+
+const taskDialogOpen = ref(false)
+const editingTaskId = ref('')
+const draftForm = ref({
+  injured_id: '', hospital_id: '', investigator_org_id: '', task_type: 'initial' as TaskType,
+  due_at: '', contact: '', department: '', instructions: '', notes: '',
 })
 
+const hospitalDialogOpen = ref(false)
+const hospitalForm = ref({ id: '', name: '', active: true })
+
+// Supervisor dispatch & coverage
+const chosenInvestigator = ref('')
+const coverageMember = ref('')
+const hospitalCoverage = ref<string[]>([])
+const copiedId = ref('')
+
 const work = '/api/work'
-const nameByHospital = (id?: string) => hospitals.value.find(item => item.id === id)?.name ?? '—'
+const availableHospitals = computed(() => hospitals.value.filter(item => item.active))
+const selfDispatch = computed(() => investigator && roster.value.length === 1 && roster.value[0]?.id === props.actor.id)
+
+const hospitalName = (id?: string) => hospitals.value.find(item => item.id === id)?.name ?? '—'
+const partnerName = (id?: string) => partners.value.find(item => item.id === id)?.name ?? (id ? id.slice(0, 8) : '—')
+const memberLogin = (id?: string) => roster.value.find(item => item.id === id)?.login ?? (id ? '已指派' : '待指派')
+
+const dispatchLabel = computed(() => {
+  if (selectedTask.value?.status === 'pending_dispatch') return selfDispatch.value ? '自领任务' : '确认派单'
+  return selfDispatch.value ? '转派给自己' : '确认转派'
+})
+
+// KPI counts calculated from allTasks
+const kpiStats = computed(() => {
+  const list = allTasks.value
+  const pendingReview = list.filter(t => t.status === 'pending_review').length
+  const pendingDispatch = list.filter(t => t.status === 'pending_dispatch').length
+  const inProgress = list.filter(t => t.status === 'in_progress').length
+  const rework = list.filter(t => t.status === 'rework').length
+  const completed = list.filter(t => t.status === 'completed').length
+  const overdue = list.filter(t => t.overdue).length
+  const active = list.filter(t => !terminal.includes(t.status)).length
+  return { total: list.length, pendingReview, pendingDispatch, inProgress, rework, completed, overdue, active }
+})
+
+const filteredTasks = computed(() => {
+  return allTasks.value.filter(item => {
+    if (statusFilter.value && item.status !== statusFilter.value) return false
+    if (kpiMode.value === 'overdue') return item.overdue
+    if (kpiMode.value === 'focus') {
+      if (insurer) return item.status === 'pending_review'
+      if (supervisor) return item.status === 'pending_dispatch'
+      return !terminal.includes(item.status)
+    }
+    if (kpiMode.value === 'active') {
+      if (insurer) return ['draft', 'pending_dispatch', 'in_progress', 'rework'].includes(item.status)
+      if (supervisor) return item.status === 'in_progress'
+      return !terminal.includes(item.status)
+    }
+    if (kpiMode.value === 'done') {
+      if (supervisor) return item.status === 'rework'
+      return item.status === 'completed'
+    }
+    return true
+  })
+})
+
+function syncBadge() {
+  if (insurer) emit('pendingCount', kpiStats.value.pendingReview)
+  else if (supervisor) emit('pendingCount', kpiStats.value.pendingDispatch + kpiStats.value.rework)
+  else if (platform) emit('pendingCount', kpiStats.value.overdue)
+}
+
+function selectKpi(mode: typeof kpiMode.value) {
+  kpiMode.value = mode
+  statusFilter.value = ''
+}
+
+function setSlaHours(hours: number) {
+  const target = new Date(Date.now() + hours * 3600_000)
+  const local = new Date(target.getTime() - target.getTimezoneOffset() * 60000)
+  draftForm.value.due_at = local.toISOString().slice(0, 16)
+}
+
+function rowActionLabel(item: Task) {
+  if (insurer && item.status === 'pending_review') return '去审核'
+  if (insurer && item.status === 'draft') return '发布 / 编辑'
+  if (supervisor && item.status === 'pending_dispatch') return '去派单'
+  if (investigator && item.assignee_id === props.actor.id && ['in_progress', 'rework'].includes(item.status)) return '提交报告'
+  return '查看详情'
+}
+
+function isRowActionPrimary(item: Task) {
+  return (insurer && item.status === 'pending_review')
+    || (supervisor && item.status === 'pending_dispatch')
+    || (investigator && item.assignee_id === props.actor.id && ['in_progress', 'rework'].includes(item.status))
+}
+
+async function copyTaskNo(num: string) {
+  if (await copyText(num)) {
+    copiedId.value = num
+    ElMessage.success('已复制完整任务编号')
+    window.setTimeout(() => { if (copiedId.value === num) copiedId.value = '' }, 1600)
+  }
+}
 
 async function run(action: () => Promise<void>) {
   if (busy.value) return
   busy.value = true
   error.value = ''
-  success.value = ''
   try {
     await action()
   } catch (err) {
     error.value = message(err)
-    await nextTick()
-    errorNotice.value?.focus()
+    ElMessage.error(error.value)
   } finally {
     busy.value = false
   }
 }
 
+async function loadMeta() {
+  const jobs: Promise<unknown>[] = []
+  if (!platform) jobs.push(api<Hospital[]>(work + '/hospitals').then(res => { hospitals.value = res }))
+  if (insurer) jobs.push(api<{ id: string, name: string }[]>(work + '/partners').then(res => { partners.value = res }))
+  if (supervisor) jobs.push(api<Member[]>(work + '/investigators').then(res => { roster.value = res }))
+  await Promise.all(jobs)
+}
+
 async function reload() {
-  if (area.value === 'hospitals') hospitals.value = await api<Hospital[]>(work + '/hospitals')
-  if (area.value === 'cases') {
-    const query = number.value ? '?number=' + encodeURIComponent(number.value) : ''
-    cases.value = await api<Case[]>(work + '/cases' + query)
-  }
-  if (area.value === 'tasks') {
-    const query = new URLSearchParams()
-    if (number.value) query.set('number', number.value)
-    if (status.value) query.set('status', status.value)
-    tasks.value = await api<Task[]>(work + '/tasks?' + query)
-  }
-  if (area.value === 'coverage') roster.value = await api<Member[]>(work + '/investigators')
-  if (area.value === 'coverage' || area.value === 'tasks' && !platform) {
+  if (area.value === 'hospitals') {
     hospitals.value = await api<Hospital[]>(work + '/hospitals')
+  } else if (area.value === 'cases') {
+    const query = numberFilter.value ? '?number=' + encodeURIComponent(numberFilter.value) : ''
+    cases.value = await api<CaseItem[]>(work + '/cases' + query)
+    if (!hospitals.value.length) hospitals.value = await api<Hospital[]>(work + '/hospitals')
+  } else if (area.value === 'tasks') {
+    const query = new URLSearchParams()
+    if (numberFilter.value) query.set('number', numberFilter.value)
+    allTasks.value = await api<Task[]>(work + '/tasks?' + query)
+    syncBadge()
+  } else if (area.value === 'coverage') {
+    const [members, hosps] = await Promise.all([
+      api<Member[]>(work + '/investigators'),
+      api<Hospital[]>(work + '/hospitals'),
+    ])
+    roster.value = members
+    hospitals.value = hosps
+    if (!coverageMember.value && members.length) {
+      coverageMember.value = members[0]!.id
+      hospitalCoverage.value = [...members[0]!.hospital_ids]
+    }
   }
 }
 
 function changeArea(next: Area) {
   area.value = next
-  number.value = ''
-  status.value = ''
-  selectedCase.value = undefined
-  selectedTask.value = undefined
-  editingTask.value = ''
-  run(reload)
+  numberFilter.value = ''
+  statusFilter.value = ''
+  kpiMode.value = 'all'
+  void run(reload)
+}
+
+// ─── Hospital CRUD ───
+function openHospitalModal(item?: Hospital) {
+  hospitalForm.value = item ? { ...item } : { id: '', name: '', active: true }
+  hospitalDialogOpen.value = true
 }
 
 function saveHospital() {
-  run(async () => {
-    await api(work + '/hospitals' + (hospital.value.id ? '/' + hospital.value.id : ''),
-              hospital.value.id ? 'PUT' : 'POST', { name: hospital.value.name, active: hospital.value.active })
-    hospital.value = { id: '', name: '', active: true }
+  if (!hospitalForm.value.name.trim()) {
+    ElMessage.warning('请输入医院名称')
+    return
+  }
+  void run(async () => {
+    const id = hospitalForm.value.id
+    await api(work + '/hospitals' + (id ? '/' + id : ''), id ? 'PUT' : 'POST', {
+      name: hospitalForm.value.name.trim(),
+      active: hospitalForm.value.active,
+    })
+    hospitalDialogOpen.value = false
     await reload()
-    success.value = '医院信息已保存。'
+    ElMessage.success(id ? '医院信息已更新' : '医院已新增')
   })
+}
+
+// ─── Case & Injured Workflow ───
+function openCaseModal(item?: CaseItem) {
+  caseForm.value = item
+    ? { id: item.id, case_number: item.case_number, accident_date: item.accident_date ?? '' }
+    : { id: '', case_number: '', accident_date: '' }
+  caseDialogOpen.value = true
 }
 
 function saveCase() {
-  run(async () => {
+  if (!caseForm.value.case_number.trim()) {
+    ElMessage.warning('请输入保险案件编号')
+    return
+  }
+  void run(async () => {
     const data = caseForm.value
-    const saved = await api<Case>(work + '/cases' + (data.id ? '/' + data.id : ''), data.id ? 'PUT' : 'POST',
-                                   { case_number: data.case_number, accident_date: data.accident_date || null })
-    if (saved.id === selectedCase.value?.id) selectedCase.value = saved
-    caseForm.value = { id: '', case_number: '', accident_date: '' }
+    const saved = await api<CaseItem>(work + '/cases' + (data.id ? '/' + data.id : ''), data.id ? 'PUT' : 'POST', {
+      case_number: data.case_number.trim(),
+      accident_date: data.accident_date || null,
+    })
+    caseDialogOpen.value = false
     await reload()
-    success.value = '案件已保存。'
+    ElMessage.success(data.id ? '案件信息已更新' : '案件已创建，请继续录入伤员并发起任务')
+    if (!data.id) {
+      await openCaseDrawer(saved)
+    } else if (selectedCase.value?.id === saved.id) {
+      selectedCase.value = { ...selectedCase.value, ...saved }
+    }
   })
 }
 
-function openCase(item: Case) {
-  run(async () => {
-    selectedCase.value = item
-    editingTask.value = ''
-    injuries.value = []
-    injury.value = { id: '', name: '', hospital_id: '', phone: '', notes: '' }
-    draft.value = { injured_id: '', hospital_id: '', investigator_org_id: '', task_type: 'initial',
-                    due_at: '', contact: '', department: '', instructions: '', notes: '' }
-    const [hospitalOptions, partnerOptions, injuryRecords] = await Promise.all([
-      api<Hospital[]>(work + '/hospitals'), api<typeof partners.value>(work + '/partners'),
+async function openCaseDrawer(item: CaseItem) {
+  selectedCase.value = item
+  caseDrawerOpen.value = true
+  detailBusy.value = true
+  try {
+    const [hosps, partnerList, injuryList] = await Promise.all([
+      api<Hospital[]>(work + '/hospitals'),
+      api<{ id: string, name: string }[]>(work + '/partners'),
       api<Injury[]>(work + '/cases/' + item.id + '/injured'),
     ])
-    hospitals.value = hospitalOptions
-    partners.value = partnerOptions
-    injuries.value = injuryRecords
+    hospitals.value = hosps
+    partners.value = partnerList
+    injuries.value = injuryList
+  } catch (err) {
+    ElMessage.error(message(err))
+  } finally {
+    detailBusy.value = false
+  }
+}
+
+function openInjuryModal(existing?: Injury) {
+  if (!existing) {
+    injuryForm.value = { id: '', name: '', hospital_id: availableHospitals.value[0]?.id ?? '', phone: '', notes: '' }
+    injuryDialogOpen.value = true
+    return
+  }
+  void run(async () => {
+    const data = await api<Injury>(work + '/injured/' + existing.id)
+    injuryForm.value = {
+      id: existing.id,
+      name: data.name ?? '',
+      hospital_id: data.hospital_id,
+      phone: data.phone ?? '',
+      notes: data.notes ?? '',
+    }
+    injuryDialogOpen.value = true
   })
 }
 
 function saveInjury() {
-  run(async () => {
-    const current = selectedCase.value
-    if (!current) return
-    const { id, ...data } = injury.value
-    await api(id ? work + '/injured/' + id : work + '/cases/' + current.id + '/injured', id ? 'PUT' : 'POST', data)
-    injury.value = { id: '', name: '', hospital_id: '', phone: '', notes: '' }
+  if (!selectedCase.value || !injuryForm.value.name.trim() || !injuryForm.value.hospital_id) {
+    ElMessage.warning('请填写伤员姓名并选择就诊医院')
+    return
+  }
+  void run(async () => {
+    const current = selectedCase.value!
+    const { id, ...payload } = injuryForm.value
+    await api(id ? work + '/injured/' + id : work + '/cases/' + current.id + '/injured', id ? 'PUT' : 'POST', {
+      ...payload,
+      name: payload.name.trim(),
+      phone: payload.phone.trim() || null,
+      notes: payload.notes.trim() || null,
+    })
+    injuryDialogOpen.value = false
     injuries.value = await api<Injury[]>(work + '/cases/' + current.id + '/injured')
-    success.value = '伤员记录已保存。'
-  })
-}
-
-function editInjury(id: string) {
-  run(async () => {
-    const data = await api<Injury>(work + '/injured/' + id)
-    injury.value = { id, name: data.name ?? '', phone: data.phone ?? '', notes: data.notes ?? '', hospital_id: data.hospital_id }
-  })
-}
-
-function selectInjury() {
-  const item = injuries.value.find(entry => entry.id === draft.value.injured_id)
-  draft.value.hospital_id = item?.hospital_id ?? ''
-}
-
-function saveDraft() {
-  run(async () => {
-    const current = selectedCase.value
-    if (!current) return
-    const key = editingTask.value
-    const created = await api<Task>(work + '/tasks' + (key ? '/' + key : ''), key ? 'PUT' : 'POST',
-      { ...draft.value, case_id: current.id, due_at: new Date(draft.value.due_at).toISOString() })
-    area.value = 'tasks'
-    number.value = ''
-    selectedCase.value = undefined
-    editingTask.value = ''
     await reload()
-    selectedTask.value = created
-    success.value = '任务草稿已保存。'
+    ElMessage.success(id ? '伤员信息已更新' : '伤员已录入，可直接发起调查任务')
   })
 }
 
-function editDraft() {
-  run(async () => {
-    if (!selectedTask.value) return
-    const task = await api<Task>(work + '/tasks/' + selectedTask.value.id)
-    if (!task.case_id || !task.injured_id || !task.investigator_org_id || task.status !== 'draft') {
-      throw new ApiError(409, '草稿已不可编辑，请刷新任务。')
+function openNewTaskModal(preselectInjury?: Injury) {
+  editingTaskId.value = ''
+  const chosenInjury = preselectInjury ?? injuries.value[0]
+  draftForm.value = {
+    injured_id: chosenInjury?.id ?? '',
+    hospital_id: chosenInjury?.hospital_id ?? availableHospitals.value[0]?.id ?? '',
+    investigator_org_id: partners.value[0]?.id ?? '',
+    task_type: 'initial',
+    due_at: '',
+    contact: '',
+    department: '',
+    instructions: '',
+    notes: '',
+  }
+  setSlaHours(48)
+  taskDialogOpen.value = true
+}
+
+function onInjuryChange() {
+  const item = injuries.value.find(entry => entry.id === draftForm.value.injured_id)
+  if (item) draftForm.value.hospital_id = item.hospital_id
+}
+
+async function publishTaskById(taskId: string, confirmDuplicate = false): Promise<Task> {
+  try {
+    return await api<Task>(work + '/tasks/' + taskId + '/publish', 'POST', { confirm_duplicate: confirmDuplicate })
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'duplicate_task' && !confirmDuplicate) {
+      await ElMessageBox.confirm(
+        err.message + ' 如确需并行开展调查，请点击「确认另行发布」。',
+        '重复调查委托提醒',
+        { confirmButtonText: '确认另行发布', cancelButtonText: '保留为草稿', type: 'warning' },
+      )
+      return await api<Task>(work + '/tasks/' + taskId + '/publish', 'POST', { confirm_duplicate: true })
     }
-    const casePath = work + '/cases/' + task.case_id
-    const [item, hospitalOptions, partnerOptions, injuryRecords] = await Promise.all([
-      api<Case>(casePath), api<Hospital[]>(work + '/hospitals'),
-      api<typeof partners.value>(work + '/partners'), api<Injury[]>(casePath + '/injured'),
-    ])
-    selectedCase.value = item
-    hospitals.value = hospitalOptions
-    partners.value = partnerOptions
-    injuries.value = injuryRecords
-    const date = new Date(task.due_at)
-    editingTask.value = task.id
-    draft.value = {
-      injured_id: task.injured_id, investigator_org_id: task.investigator_org_id,
-      hospital_id: task.hospital_id ?? '', task_type: task.task_type,
-      due_at: new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16),
-      contact: task.contact ?? '', department: task.department ?? '',
-      instructions: task.instructions ?? '', notes: task.notes ?? '',
+    throw err
+  }
+}
+
+function submitTaskForm(publishImmediately: boolean) {
+  if (!selectedCase.value) return
+  if (!draftForm.value.injured_id || !draftForm.value.hospital_id || !draftForm.value.investigator_org_id || !draftForm.value.due_at || !draftForm.value.instructions.trim()) {
+    ElMessage.warning('请完整填写伤员、医院、合作调查公司、截止时间及调查要求')
+    return
+  }
+  void run(async () => {
+    const key = editingTaskId.value
+    const created = await api<Task>(work + '/tasks' + (key ? '/' + key : ''), key ? 'PUT' : 'POST', {
+      ...draftForm.value,
+      case_id: selectedCase.value!.id,
+      due_at: new Date(draftForm.value.due_at).toISOString(),
+      department: draftForm.value.department.trim() || null,
+      contact: draftForm.value.contact.trim() || null,
+      instructions: draftForm.value.instructions.trim(),
+      notes: draftForm.value.notes.trim() || null,
+    })
+
+    let finalTask = created
+    let published = false
+    if (publishImmediately) {
+      try {
+        finalTask = await publishTaskById(created.id)
+        published = true
+      } catch (err) {
+        if (err === 'cancel') {
+          ElMessage.info('已保留为草稿任务，可在任务中心随时发布。')
+        } else {
+          ElMessage.warning(`草稿已保存，但发布未完成：${message(err)}`)
+        }
+      }
     }
-    area.value = 'cases'
+
+    taskDialogOpen.value = false
+    caseDrawerOpen.value = false
+    area.value = 'tasks'
+    await reload()
+    await openTaskDrawer(finalTask.id)
+    if (published) ElMessage.success('调查任务已发布并自动锁定委托价与服务价！')
+    else if (!publishImmediately) ElMessage.success(key ? '任务草稿已更新' : '任务草稿已保存')
   })
 }
 
-function openTask(id: string, refreshList = false) {
-  selectedTask.value = undefined
-  if (supervisor) roster.value = []
-  chosen.value = ''
+// ─── Task Detail Drawer & Actions ───
+async function openTaskDrawer(id: string, refreshList = false) {
+  taskDrawerOpen.value = true
+  detailBusy.value = true
+  chosenInvestigator.value = ''
   cancelReason.value = ''
-  confirmDuplicate.value = false
-  run(async () => {
-    selectedTask.value = await api<Task>(work + '/tasks/' + id)
+  try {
+    const detail = await api<Task>(work + '/tasks/' + id)
+    selectedTask.value = detail
     if (refreshList) await reload()
     if (supervisor) {
-      const h = selectedTask.value.hospital_id ?? ''
+      const h = detail.hospital_id ?? ''
       roster.value = await api<Member[]>(work + '/investigators?hospital_id=' + encodeURIComponent(h))
+    }
+  } catch (err) {
+    ElMessage.error(message(err))
+  } finally {
+    detailBusy.value = false
+  }
+}
+
+function editCurrentDraft() {
+  if (!selectedTask.value) return
+  void run(async () => {
+    const task = await api<Task>(work + '/tasks/' + selectedTask.value!.id)
+    if (!task.case_id || !task.injured_id || !task.investigator_org_id || task.status !== 'draft') {
+      throw new ApiError(409, '仅草稿状态支持编辑，请刷新任务。')
+    }
+    const casePath = work + '/cases/' + task.case_id
+    const [caseData, hosps, partnerList, injuryList] = await Promise.all([
+      api<CaseItem>(casePath),
+      api<Hospital[]>(work + '/hospitals'),
+      api<{ id: string, name: string }[]>(work + '/partners'),
+      api<Injury[]>(casePath + '/injured'),
+    ])
+    selectedCase.value = caseData
+    hospitals.value = hosps
+    partners.value = partnerList
+    injuries.value = injuryList
+    const date = new Date(task.due_at)
+    editingTaskId.value = task.id
+    draftForm.value = {
+      injured_id: task.injured_id,
+      investigator_org_id: task.investigator_org_id,
+      hospital_id: task.hospital_id ?? '',
+      task_type: task.task_type,
+      due_at: new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16),
+      contact: task.contact ?? '',
+      department: task.department ?? '',
+      instructions: task.instructions ?? '',
+      notes: task.notes ?? '',
+    }
+    taskDialogOpen.value = true
+  })
+}
+
+function publishCurrentTask() {
+  if (!selectedTask.value) return
+  void run(async () => {
+    try {
+      await publishTaskById(selectedTask.value!.id)
+      await reload()
+      await openTaskDrawer(selectedTask.value!.id)
+      ElMessage.success('任务已发布，已自动锁定委托价与服务价。')
+    } catch (err) {
+      if (err !== 'cancel') throw err
     }
   })
 }
 
-function taskAction(action: 'publish' | 'assign' | 'cancel') {
-  run(async () => {
-    if (!selectedTask.value) return
-    const payload = action === 'assign' ? { investigator_id: selfDispatch.value ? props.actor.id : chosen.value }
-      : action === 'cancel' ? { reason: cancelReason.value } : { confirm_duplicate: confirmDuplicate.value }
-    try {
-      const updated = await api<Task>(work + '/tasks/' + selectedTask.value.id + '/' + action, 'POST', payload)
-      selectedTask.value = { ...selectedTask.value, ...updated }
-      if (action === 'assign' && investigator && updated.assignee_id === props.actor.id) {
-        selectedTask.value = await api<Task>(work + '/tasks/' + updated.id)
-      }
-      confirmDuplicate.value = false
-      cancelReason.value = ''
-      chosen.value = ''
-    } catch (err) {
-      if (err instanceof ApiError && err.code === 'duplicate_task') confirmDuplicate.value = true
-      throw err
-    }
+function dispatchCurrentTask() {
+  if (!selectedTask.value) return
+  const targetId = selfDispatch.value ? props.actor.id : chosenInvestigator.value
+  if (!targetId) {
+    ElMessage.warning('请选择执行调查员')
+    return
+  }
+  void run(async () => {
+    const id = selectedTask.value!.id
+    await api<Task>(work + '/tasks/' + id + '/assign', 'POST', { investigator_id: targetId })
+    chosenInvestigator.value = ''
     await reload()
-    success.value = action === 'publish' ? '任务已发布。' : action === 'assign' ? '派单已保存。' : '任务已取消。'
+    await openTaskDrawer(id)
+    ElMessage.success('派单已生效，已自动锁定调查员标准报酬快照。')
   })
+}
+
+function confirmCancelTask() {
+  if (!selectedTask.value || !cancelReason.value.trim()) {
+    ElMessage.warning('请填写取消原因')
+    return
+  }
+  void run(async () => {
+    const id = selectedTask.value!.id
+    await api<Task>(work + '/tasks/' + id + '/cancel', 'POST', { reason: cancelReason.value.trim() })
+    cancelDialogOpen.value = false
+    cancelReason.value = ''
+    await reload()
+    await openTaskDrawer(id)
+    ElMessage.success('任务已取消（不产生正常费用）。')
+  })
+}
+
+// ─── Supervisor Coverage ───
+function onCoverageMemberChange(id: string) {
+  coverageMember.value = id
+  hospitalCoverage.value = [...(roster.value.find(item => item.id === id)?.hospital_ids ?? [])]
 }
 
 function saveCoverage() {
-  run(async () => {
-    await api(work + '/investigators/' + member.value + '/coverage', 'PUT', { hospital_ids: hospitalCoverage.value })
+  if (!coverageMember.value) return
+  void run(async () => {
+    await api(work + '/investigators/' + coverageMember.value + '/coverage', 'PUT', { hospital_ids: hospitalCoverage.value })
     await reload()
-    success.value = '覆盖医院已更新。'
+    ElMessage.success('调查员医院覆盖配置已更新')
   })
 }
 
-onMounted(() => run(reload))
+onMounted(() => void run(async () => {
+  await loadMeta()
+  await reload()
+}))
 </script>
 
 <template>
-  <nav class="menu" aria-label="案件任务菜单">
-    <button v-for="option in areas" :key="option" class="nav-button" :disabled="busy"
-            :aria-current="option === area ? 'page' : undefined" @click="changeArea(option)">{{ areaLabels[option] }}</button>
-  </nav>
-  <p v-if="error" ref="errorNotice" class="error" role="alert" tabindex="-1">{{ error }}</p>
-  <p v-if="success" role="status">{{ success }}</p>
-  <p v-if="busy" class="muted" aria-live="polite">正在处理</p>
-
-  <section v-if="area === 'hospitals'" class="panel">
-    <h2>医院目录</h2>
-    <form class="inline-form" @submit.prevent="saveHospital">
-      <label>医院名称<input v-model.trim="hospital.name" required maxlength="120"></label>
-      <label class="role-option"><input v-model="hospital.active" type="checkbox">启用</label>
-      <div class="work-actions">
-        <button class="primary" :disabled="busy">{{ hospital.id ? '保存医院' : '新增医院' }}</button>
-        <button v-if="hospital.id" type="button" class="secondary" @click="hospital = { id: '', name: '', active: true }">取消编辑</button>
+  <div>
+    <!-- Page Header -->
+    <div class="page-header">
+      <div>
+        <h2>{{ areaLabels[area] }}</h2>
+        <p v-if="insurer">发起人伤医疗调查委托、跟踪医院现场取证进度并完成动态水印审单与计费。</p>
+        <p v-else-if="supervisor">按医院覆盖精准指派外勤调查员，跟进在途任务交付进度与驳回重查。</p>
+        <p v-else>全局监控已发布调查任务进度、维护医院基础目录与高敏访问独立授权。</p>
       </div>
-    </form>
-    <p v-if="!hospitals.length" class="muted">暂无医院。可在上方新增医院。</p>
-    <div v-else class="table-wrap">
-      <table>
-        <thead><tr><th scope="col">医院名称</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
-        <tbody><tr v-for="item in hospitals" :key="item.id">
-          <td>{{ item.name }}</td><td>{{ item.active ? '启用' : '停用' }}</td>
-          <td><button class="secondary" :disabled="busy" @click="hospital = { ...item }">编辑医院</button></td>
-        </tr></tbody>
-      </table>
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <div class="chip-row">
+          <button
+            v-for="option in areas"
+            :key="option"
+            type="button"
+            class="quick-chip"
+            :class="{ 'quick-chip--active': area === option }"
+            @click="changeArea(option)"
+          >
+            {{ areaLabels[option] }}
+          </button>
+        </div>
+        <ElButton v-if="insurer" type="primary" @click="openCaseModal()">+ 新建案件 / 发单</ElButton>
+        <ElButton v-if="platform && area === 'hospitals'" type="primary" @click="openHospitalModal()">+ 新增医院</ElButton>
+      </div>
     </div>
-  </section>
 
-  <template v-else-if="area === 'cases'">
-    <section class="panel">
-      <div class="toolbar"><h2>案件</h2></div>
-      <form class="work-actions" @submit.prevent="run(reload)">
-        <label for="case-filter">按案件编号查询</label><input id="case-filter" v-model.trim="number">
-        <button class="secondary" :disabled="busy">查询</button>
-      </form>
-      <form class="inline-form" @submit.prevent="saveCase">
-        <label>案件编号<input v-model.trim="caseForm.case_number" required maxlength="80"></label>
-        <label>事故日期<input v-model="caseForm.accident_date" type="date"></label>
-        <button class="primary" :disabled="busy">{{ caseForm.id ? '保存案件' : '新建案件' }}</button>
-      </form>
-      <p v-if="!cases.length" class="muted">暂无匹配案件。</p>
-      <div v-else class="table-wrap">
-        <table>
-          <thead><tr><th scope="col">案件编号</th><th scope="col">事故日期</th><th scope="col">操作</th></tr></thead>
-          <tbody><tr v-for="item in cases" :key="item.id">
-            <td class="mono">{{ item.case_number }}</td><td>{{ item.accident_date ?? '—' }}</td>
-            <td class="work-actions">
-              <button class="secondary" :disabled="busy" @click="openCase(item)">查看伤员</button>
-              <button class="secondary" :disabled="busy" @click="caseForm = { id: item.id, case_number: item.case_number, accident_date: item.accident_date ?? '' }">编辑案件</button>
-            </td>
-          </tr></tbody>
-        </table>
-      </div>
-    </section>
-    <section v-if="selectedCase" class="panel">
-      <h2>{{ selectedCase.case_number }} 的伤员</h2>
-      <p v-if="!injuries.length" class="muted">暂无伤员记录。</p>
-      <ul v-else class="work-task-list">
-        <li v-for="(item, index) in injuries" :key="item.id">
-          <button class="secondary" :disabled="busy" @click="editInjury(item.id)">伤员 {{ index + 1 }} · {{ nameByHospital(item.hospital_id) }} · 查看和编辑</button>
-        </li>
-      </ul>
-      <form class="inline-form" @submit.prevent="saveInjury">
-        <label>姓名<input v-model.trim="injury.name" required maxlength="120"></label>
-        <label for="injury-hospital">医院</label>
-        <select id="injury-hospital" v-model="injury.hospital_id" required>
-          <option value="" disabled>选择医院</option>
-          <option v-for="item in availableHospitals" :key="item.id" :value="item.id">{{ item.name }}</option>
-        </select>
-        <label>联系电话<input v-model.trim="injury.phone" maxlength="40"></label>
-        <label for="injury-notes">备注</label><textarea id="injury-notes" v-model.trim="injury.notes" maxlength="1000" rows="2"/>
-        <button class="primary" :disabled="busy">{{ injury.id ? '保存伤员' : '新增伤员' }}</button>
-      </form>
-    </section>
-    <section v-if="selectedCase && injuries.length" class="panel">
-      <h2>{{ editingTask ? '编辑任务草稿' : '新建调查任务' }}</h2>
-      <form class="inline-form" @submit.prevent="saveDraft">
-        <label for="draft-injury">伤员</label>
-        <select id="draft-injury" v-model="draft.injured_id" required :disabled="Boolean(editingTask)" @change="selectInjury">
-          <option value="" disabled>选择伤员</option>
-          <option v-for="(item, index) in injuries" :key="item.id" :value="item.id">伤员 {{ index + 1 }} · {{ nameByHospital(item.hospital_id) }}</option>
-        </select>
-        <label for="draft-hospital">调查医院</label>
-        <select id="draft-hospital" v-model="draft.hospital_id" required>
-          <option value="" disabled>选择医院</option>
-          <option v-for="item in availableHospitals" :key="item.id" :value="item.id">{{ item.name }}</option>
-        </select>
-        <label for="draft-partner">调查公司</label>
-        <select id="draft-partner" v-model="draft.investigator_org_id" required>
-          <option value="" disabled>选择合作公司</option>
-          <option v-for="item in partners" :key="item.id" :value="item.id">{{ item.name }}</option>
-        </select>
-        <label for="draft-type">调查类型</label>
-        <select id="draft-type" v-model="draft.task_type">
-          <option v-for="(label, value) in taskTypes" :key="value" :value="value">{{ label }}</option>
-        </select>
-        <label>截止时间<input v-model="draft.due_at" type="datetime-local" required></label>
-        <label>科室或病区<input v-model.trim="draft.department" maxlength="100"></label>
-        <label>联系方式<input v-model.trim="draft.contact" maxlength="200"></label>
-        <label for="draft-instructions">调查要求</label>
-        <textarea id="draft-instructions" v-model.trim="draft.instructions" required maxlength="2000" rows="3"/>
-        <label for="draft-notes">任务备注</label>
-        <textarea id="draft-notes" v-model.trim="draft.notes" maxlength="1000" rows="2"/>
-        <button class="primary" :disabled="busy">保存为草稿</button>
-      </form>
-    </section>
-  </template>
-
-  <template v-else-if="area === 'tasks'">
-    <section class="panel">
-      <h2>{{ platform ? '任务进度' : '任务列表' }}</h2>
-      <form class="work-actions" @submit.prevent="run(reload)">
-        <label for="task-filter">任务编号</label><input id="task-filter" v-model.trim="number">
-        <label for="status-filter">状态</label>
-        <select id="status-filter" v-model="status">
-          <option value="">全部状态</option>
-          <option v-for="(label, value) in taskStatuses" :key="value" :value="value">{{ label }}</option>
-        </select>
-        <button class="secondary" :disabled="busy">查询</button>
-      </form>
-      <p v-if="!tasks.length" class="muted">暂无匹配任务。</p>
-      <div v-else class="table-wrap">
-        <table>
-          <thead><tr><th scope="col">任务编号</th><th scope="col">类型</th><th scope="col">状态</th><th scope="col">截止时间</th><th scope="col">操作</th></tr></thead>
-          <tbody><tr v-for="item in tasks" :key="item.id">
-            <td class="mono">{{ item.task_number }}</td><td>{{ taskTypes[item.task_type] }}</td>
-            <td><span class="status-pill" :data-status="item.status">{{ taskStatuses[item.status] }}</span> {{ item.overdue ? ' · 已超期' : '' }}</td>
-            <td>{{ localTime(item.due_at) }}</td>
-            <td><button class="secondary" :disabled="busy" @click="openTask(item.id)">查看任务</button></td>
-          </tr></tbody>
-        </table>
-      </div>
-    </section>
-    <section v-if="selectedTask" class="panel">
-      <h2>任务详情</h2>
-      <p class="mono">{{ selectedTask.task_number }}</p>
-      <dl class="work-definition">
-        <dt>状态</dt><dd><span class="status-pill" :data-status="selectedTask.status">{{ taskStatuses[selectedTask.status] }}</span></dd>
-        <template v-if="selectedTask.hospital_id"><dt>医院</dt><dd>{{ nameByHospital(selectedTask.hospital_id) }}</dd></template>
-        <template v-if="selectedTask.injured_contact"><dt>伤员</dt><dd>{{ selectedTask.injured_contact.name }}</dd></template>
-        <template v-if="selectedTask.contact || selectedTask.injured_contact?.phone">
-          <dt>联系方式</dt><dd>{{ selectedTask.contact || selectedTask.injured_contact?.phone }}</dd>
-        </template>
-        <template v-if="selectedTask.instructions"><dt>调查要求</dt><dd>{{ selectedTask.instructions }}</dd></template>
-        <template v-if="selectedTask.reason"><dt>取消原因</dt><dd>{{ selectedTask.reason }}</dd></template>
-      </dl>
-      <div v-if="insurer && selectedTask.status === 'draft'" class="work-actions">
-        <button class="primary" :disabled="busy" @click="taskAction('publish')">
-          {{ confirmDuplicate ? '确认另行发布' : '发布任务' }}
+    <!-- ═══ AREA 1: TASKS ═══ -->
+    <template v-if="area === 'tasks'">
+      <!-- Role-specific KPI Summary Strip -->
+      <div class="kpi-grid">
+        <button type="button" class="kpi-card kpi-card--clickable" :class="{ 'kpi-card--active': kpiMode === 'all' }" @click="selectKpi('all')">
+          <span class="kpi-label">{{ platform ? '全平台已发布任务' : '全部任务' }}</span>
+          <span class="kpi-value">{{ kpiStats.total }}</span>
+          <span class="kpi-sub">点击查看全部记录</span>
         </button>
-        <button class="secondary" :disabled="busy" @click="editDraft">编辑草稿</button>
-      </div>
-      <form v-if="insurer && !terminal.includes(selectedTask.status)" class="inline-form" @submit.prevent="taskAction('cancel')">
-        <label for="cancel-reason">取消原因</label>
-        <textarea id="cancel-reason" v-model.trim="cancelReason" maxlength="500" required rows="2"/>
-        <button class="secondary" :disabled="busy">取消任务</button>
-      </form>
-      <form v-if="supervisor && ['pending_dispatch','in_progress','rework'].includes(selectedTask.status)
-                  && (!selfDispatch || selectedTask.assignee_id !== actor.id)"
-            class="inline-form" @submit.prevent="taskAction('assign')">
-        <template v-if="!selfDispatch">
-          <label for="assign-user">调查员</label>
-          <select id="assign-user" v-model="chosen" required>
-            <option value="" disabled>选择调查员</option>
-            <option v-for="item in roster" :key="item.id" :value="item.id">
-              {{ item.login }}{{ item.covers_hospital ? ' · 覆盖该医院' : '' }}{{ item.id === selectedTask.assignee_id ? ' · 当前调查员' : '' }}
-            </option>
-          </select>
-        </template>
-        <button class="primary" :disabled="busy">{{ dispatchLabel }}</button>
-      </form>
-      <ReportWorkflow v-if="investigator && selectedTask.assignee_id === actor.id" :key="selectedTask.id"
-                      :task="selectedTask" @changed="openTask(selectedTask.id, true)" />
-      <RewardAdjustment v-if="platform && ['in_progress','rework','pending_review'].includes(selectedTask.status)"
-                        :key="selectedTask.id" :task-id="selectedTask.id" />
-    </section>
-    <TaskReports v-if="selectedTask && (insurer || selectedTask.can_read_report) && ['pending_review','rework','completed','ended','cancelled'].includes(selectedTask.status)"
-                 :key="selectedTask.id" :task="selectedTask" :can-review="insurer" @changed="openTask(selectedTask.id, true)" />
-    <DownloadGrants v-if="platform && selectedTask && selectedTask.status !== 'draft'"
-                    :key="'download-' + selectedTask.id" :task-id="selectedTask.id" kind="download" />
-    <DownloadGrants v-if="platform && selectedTask && selectedTask.status !== 'draft'"
-                    :key="'preview-' + selectedTask.id" :task-id="selectedTask.id" kind="preview" />
-  </template>
 
-  <section v-else class="panel">
-    <h2>调查员医院覆盖</h2>
-    <p v-if="!roster.length && !busy" class="muted">当前没有有效调查员。可在账号菜单维护。</p>
-    <form v-else class="inline-form" @submit.prevent="saveCoverage">
-      <label for="coverage-member">调查员</label>
-      <select id="coverage-member" v-model="member" required
-              @change="hospitalCoverage = [...(roster.find(item => item.id === member)?.hospital_ids ?? [])]">
-        <option value="" disabled>选择调查员</option>
-        <option v-for="item in roster" :key="item.id" :value="item.id">{{ item.login }}</option>
-      </select>
-      <fieldset v-if="member">
-        <legend>覆盖医院</legend>
-        <label v-for="item in availableHospitals" :key="item.id" class="role-option">
-          <input v-model="hospitalCoverage" type="checkbox" :value="item.id">{{ item.name }}
-        </label>
-      </fieldset>
-      <button class="primary" :disabled="!member || busy">保存覆盖医院</button>
-    </form>
-  </section>
+        <button
+          v-if="insurer"
+          type="button"
+          class="kpi-card kpi-card--clickable"
+          :class="{ 'kpi-card--active': kpiMode === 'focus' }"
+          @click="selectKpi('focus')"
+        >
+          <span class="kpi-label">待我审核 <span v-if="kpiStats.pendingReview" class="status-pill" data-status="pending_review">需处理</span></span>
+          <span class="kpi-value kpi-value--warning">{{ kpiStats.pendingReview }}</span>
+          <span class="kpi-sub">已提交报告，等待水印审阅计费</span>
+        </button>
+
+        <button
+          v-else-if="supervisor"
+          type="button"
+          class="kpi-card kpi-card--clickable"
+          :class="{ 'kpi-card--active': kpiMode === 'focus' }"
+          @click="selectKpi('focus')"
+        >
+          <span class="kpi-label">待派单 <span v-if="kpiStats.pendingDispatch" class="status-pill" data-status="pending_dispatch">待指派</span></span>
+          <span class="kpi-value kpi-value--warning">{{ kpiStats.pendingDispatch }}</span>
+          <span class="kpi-sub">保险公司已委托，等待分配调查员</span>
+        </button>
+
+        <button
+          v-else
+          type="button"
+          class="kpi-card kpi-card--clickable"
+          :class="{ 'kpi-card--active': kpiMode === 'focus' }"
+          @click="selectKpi('focus')"
+        >
+          <span class="kpi-label">在途执行中</span>
+          <span class="kpi-value kpi-value--primary">{{ kpiStats.active }}</span>
+          <span class="kpi-sub">含待派单、调查中、待审核与重查</span>
+        </button>
+
+        <button
+          type="button"
+          class="kpi-card kpi-card--clickable"
+          :class="{ 'kpi-card--active': kpiMode === 'active' }"
+          @click="selectKpi('active')"
+        >
+          <span class="kpi-label">{{ supervisor ? '调查进行中' : insurer ? '在途 / 草稿' : '已超期预警' }}</span>
+          <span class="kpi-value" :class="platform && kpiStats.overdue ? 'kpi-value--danger' : 'kpi-value--primary'">
+            {{ supervisor ? kpiStats.inProgress : insurer ? (kpiStats.active - kpiStats.pendingReview) : kpiStats.overdue }}
+          </span>
+          <span class="kpi-sub">{{ supervisor ? '外勤正在医院现场取证' : insurer ? '含草稿、待派单与调查中' : '超出截止时间仍未终结的任务' }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="kpi-card kpi-card--clickable"
+          :class="{ 'kpi-card--active': kpiMode === 'done' }"
+          @click="selectKpi('done')"
+        >
+          <span class="kpi-label">{{ supervisor ? '驳回待重查' : '已完成计费' }}</span>
+          <span class="kpi-value" :class="supervisor && kpiStats.rework ? 'kpi-value--danger' : 'kpi-value--success'">
+            {{ supervisor ? kpiStats.rework : kpiStats.completed }}
+          </span>
+          <span class="kpi-sub">{{ supervisor ? '保险侧驳回需补充取证' : '审核认可且已自动入账' }}</span>
+        </button>
+      </div>
+
+      <section class="surface-card">
+        <div class="filter-bar">
+          <ElInput
+            v-model="numberFilter"
+            placeholder="支持输入任务编号前缀或尾号模糊搜索…"
+            clearable
+            style="width: 280px;"
+            @keyup.enter="run(reload)"
+            @clear="run(reload)"
+          />
+          <ElSelect v-model="statusFilter" placeholder="按状态筛选" clearable style="width: 160px;" @change="kpiMode = 'all'">
+            <ElOption v-for="(label, key) in taskStatuses" :key="key" :label="label" :value="key" />
+          </ElSelect>
+          <ElButton :loading="busy" @click="run(reload)">查询</ElButton>
+          <div class="filter-bar__spacer" />
+          <span class="muted tabular" style="font-size: 12px;">共 {{ filteredTasks.length }} 条任务</span>
+        </div>
+
+        <ElTable v-if="filteredTasks.length" :data="filteredTasks" v-loading="busy" stripe @row-click="(row: Task) => openTaskDrawer(row.id)">
+          <ElTableColumn label="任务编号" width="172">
+            <template #default="{ row }">
+              <div class="task-id-cell" @click.stop>
+                <ElTooltip :content="row.task_number" placement="top">
+                  <span class="task-id-code">{{ shortTaskNumber(row.task_number) }}</span>
+                </ElTooltip>
+                <button type="button" class="copy-icon-btn" :title="copiedId === row.task_number ? '已复制' : '复制编号'" @click="copyTaskNo(row.task_number)">
+                  <span v-if="copiedId === row.task_number" style="font-size: 11px; color: var(--success);">✓</span>
+                  <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                </button>
+              </div>
+            </template>
+          </ElTableColumn>
+
+          <ElTableColumn v-if="insurer" label="所属案件" width="152" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span class="mono" style="font-weight: 500; white-space: nowrap;">{{ row.case_number || '—' }}</span>
+            </template>
+          </ElTableColumn>
+
+          <ElTableColumn v-if="!platform" label="调查医院" min-width="140" show-overflow-tooltip>
+            <template #default="{ row }">
+              <strong>{{ hospitalName(row.hospital_id) }}</strong>
+            </template>
+          </ElTableColumn>
+
+          <ElTableColumn v-if="insurer" label="受托调查机构" min-width="140" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span class="text-secondary">{{ partnerName(row.investigator_org_id) }}</span>
+            </template>
+          </ElTableColumn>
+
+          <ElTableColumn v-if="supervisor" label="执行调查员" min-width="120" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span :class="row.assignee_id ? 'mono' : 'muted'">{{ memberLogin(row.assignee_id) }}</span>
+            </template>
+          </ElTableColumn>
+
+          <ElTableColumn label="类型" width="66">
+            <template #default="{ row }">
+              <ElTag size="small" effect="plain" type="info">{{ taskTypeShort[row.task_type as TaskType] }}</ElTag>
+            </template>
+          </ElTableColumn>
+
+          <ElTableColumn label="状态" width="138">
+            <template #default="{ row }">
+              <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 4px;">
+                <span class="status-pill" :data-status="row.status">{{ taskStatuses[row.status as TaskStatus] }}</span>
+                <span v-if="row.overdue" class="overdue-badge" style="margin-left: 0;">已超期</span>
+              </div>
+            </template>
+          </ElTableColumn>
+
+          <ElTableColumn label="截止时间" width="136">
+            <template #default="{ row }">
+              <span class="tabular" :class="row.overdue ? 'text-danger' : 'text-secondary'" style="white-space: nowrap;">{{ formatDateTime(row.due_at) }}</span>
+            </template>
+          </ElTableColumn>
+
+          <ElTableColumn label="操作" width="96" align="right">
+            <template #default="{ row }">
+              <ElButton
+                :type="isRowActionPrimary(row as Task) ? 'primary' : 'default'"
+                :link="!isRowActionPrimary(row as Task)"
+                size="small"
+                @click.stop="openTaskDrawer(row.id)"
+              >
+                {{ rowActionLabel(row as Task) }}
+              </ElButton>
+            </template>
+          </ElTableColumn>
+        </ElTable>
+
+        <ElEmpty v-else description="当前筛选条件下暂无任务">
+          <ElButton v-if="insurer" type="primary" @click="openCaseModal()">新建案件并发起任务</ElButton>
+          <ElButton v-else @click="kpiMode = 'all'; statusFilter = ''; numberFilter = ''; run(reload)">重置筛选</ElButton>
+        </ElEmpty>
+      </section>
+    </template>
+
+    <!-- ═══ AREA 2: CASES (Insurer Only) ═══ -->
+    <template v-else-if="area === 'cases'">
+      <section class="surface-card">
+        <div class="filter-bar">
+          <ElInput
+            v-model="numberFilter"
+            placeholder="输入案件编号关键字模糊搜索…"
+            clearable
+            style="width: 280px;"
+            @keyup.enter="run(reload)"
+            @clear="run(reload)"
+          />
+          <ElButton :loading="busy" @click="run(reload)">查询案件</ElButton>
+          <div class="filter-bar__spacer" />
+          <span class="muted tabular" style="font-size: 12px;">共 {{ cases.length }} 件案件</span>
+        </div>
+
+        <ElTable v-if="cases.length" :data="cases" v-loading="busy" stripe @row-click="(row: CaseItem) => openCaseDrawer(row)">
+          <ElTableColumn label="案件编号" min-width="200">
+            <template #default="{ row }"><strong class="mono">{{ row.case_number }}</strong></template>
+          </ElTableColumn>
+          <ElTableColumn label="事故日期" width="140">
+            <template #default="{ row }"><span class="tabular text-secondary">{{ row.accident_date || '—' }}</span></template>
+          </ElTableColumn>
+          <ElTableColumn label="已录伤员" width="110" align="right">
+            <template #default="{ row }"><span class="tabular">{{ row.injured_count ?? 0 }} 人</span></template>
+          </ElTableColumn>
+          <ElTableColumn label="已发任务" width="110" align="right">
+            <template #default="{ row }"><span class="tabular">{{ row.task_count ?? 0 }} 单</span></template>
+          </ElTableColumn>
+          <ElTableColumn label="操作" width="210" align="right">
+            <template #default="{ row }">
+              <ElButton type="primary" link @click.stop="openCaseDrawer(row as CaseItem)">管理伤员与发单</ElButton>
+              <ElButton link @click.stop="openCaseModal(row as CaseItem)">编辑</ElButton>
+            </template>
+          </ElTableColumn>
+        </ElTable>
+
+        <ElEmpty v-else description="暂无案件记录">
+          <ElButton type="primary" @click="openCaseModal()">+ 新建第一个案件</ElButton>
+        </ElEmpty>
+      </section>
+    </template>
+
+    <!-- ═══ AREA 3: HOSPITALS (Platform Admin) ═══ -->
+    <template v-else-if="area === 'hospitals'">
+      <section class="surface-card">
+        <div class="card-head">
+          <h3>平台合作医院目录</h3>
+          <span class="card-head__meta">共 {{ hospitals.length }} 家医院（停用医院不可用于新委托）</span>
+        </div>
+        <ElTable v-if="hospitals.length" :data="hospitals" v-loading="busy" stripe>
+          <ElTableColumn prop="name" label="医院名称" min-width="260">
+            <template #default="{ row }"><strong>{{ row.name }}</strong></template>
+          </ElTableColumn>
+          <ElTableColumn label="状态" width="120">
+            <template #default="{ row }">
+              <span class="status-pill" :data-status="row.active ? 'completed' : 'cancelled'">{{ row.active ? '启用' : '停用' }}</span>
+            </template>
+          </ElTableColumn>
+          <ElTableColumn label="操作" width="120" align="right">
+            <template #default="{ row }">
+              <ElButton type="primary" link @click="openHospitalModal(row as Hospital)">编辑</ElButton>
+            </template>
+          </ElTableColumn>
+        </ElTable>
+        <ElEmpty v-else description="暂无医院目录">
+          <ElButton type="primary" @click="openHospitalModal()">新增医院</ElButton>
+        </ElEmpty>
+      </section>
+    </template>
+
+    <!-- ═══ AREA 4: HOSPITAL COVERAGE (Supervisor) ═══ -->
+    <template v-else-if="area === 'coverage'">
+      <section class="surface-card">
+        <div class="card-head">
+          <div>
+            <h3>调查员常驻/覆盖医院配置</h3>
+            <span class="card-head__meta">派单时系统将自动置顶并高亮标注覆盖目标医院的外勤调查员</span>
+          </div>
+        </div>
+        <ElEmpty v-if="!roster.length && !busy" description="当前暂无启用中的调查员账号，可在「账号与权限」菜单创建。" />
+        <div v-else style="display: grid; gap: 18px; max-width: 680px;">
+          <div>
+            <label style="display: block; font-size: 13px; font-weight: 600; color: var(--ink-secondary); margin-bottom: 8px;">选择调查员</label>
+            <ElSelect :model-value="coverageMember" style="width: 320px;" @change="onCoverageMemberChange">
+              <ElOption v-for="m in roster" :key="m.id" :label="`${m.login}（已覆盖 ${m.hospital_ids.length} 家医院）`" :value="m.id" />
+            </ElSelect>
+          </div>
+          <div v-if="coverageMember" style="padding: 16px; border-radius: 10px; background: var(--surface-tint); border: 1px solid var(--border);">
+            <div style="font-size: 13px; font-weight: 600; color: var(--ink); margin-bottom: 12px;">勾选覆盖医院</div>
+            <ElCheckboxGroup v-model="hospitalCoverage" style="display: flex; flex-wrap: wrap; gap: 12px 20px;">
+              <ElCheckbox v-for="h in availableHospitals" :key="h.id" :value="h.id">{{ h.name }}</ElCheckbox>
+            </ElCheckboxGroup>
+          </div>
+          <div>
+            <ElButton type="primary" :loading="busy" :disabled="!coverageMember" @click="saveCoverage">保存覆盖配置</ElButton>
+          </div>
+        </div>
+      </section>
+    </template>
+
+    <!-- ═══ DRAWER: TASK DETAIL + PROGRESS + TIMELINE ═══ -->
+    <ElDrawer v-model="taskDrawerOpen" size="min(860px, 94vw)" destroy-on-close>
+      <template #header>
+        <div v-if="selectedTask" style="display: flex; align-items: center; justify-content: space-between; width: 100%; padding-right: 16px; gap: 12px; flex-wrap: wrap;">
+          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <span style="font-size: 17px; font-weight: 600; color: var(--ink);">任务详情</span>
+            <ElTooltip :content="selectedTask.task_number" placement="bottom">
+              <span class="task-id-code">{{ shortTaskNumber(selectedTask.task_number) }}</span>
+            </ElTooltip>
+            <button type="button" class="copy-icon-btn" title="复制完整任务编号" @click="copyTaskNo(selectedTask.task_number)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+            </button>
+            <span class="status-pill" :data-status="selectedTask.status">{{ taskStatuses[selectedTask.status] }}</span>
+            <span v-if="selectedTask.overdue" class="overdue-badge">已超期</span>
+          </div>
+          <ElButton
+            v-if="insurer && !terminal.includes(selectedTask.status)"
+            type="danger"
+            plain
+            size="small"
+            @click="cancelReason = ''; cancelDialogOpen = true"
+          >
+            取消任务
+          </ElButton>
+        </div>
+        <span v-else style="font-size: 16px; font-weight: 600;">加载任务详情…</span>
+      </template>
+
+      <div v-if="detailBusy && !selectedTask" class="muted" style="padding: 40px 0; text-align: center;">正在读取任务详情…</div>
+
+      <template v-else-if="selectedTask">
+        <!-- 5-Step Business Lifecycle Stepper -->
+        <div style="margin-bottom: 20px; padding: 14px 16px; border-radius: 10px; background: var(--surface-tint); border: 1px solid var(--border);">
+          <ElSteps :active="taskStepIndex(selectedTask.status)" align-center finish-status="success">
+            <ElStep title="委托建单" />
+            <ElStep title="机构派单" />
+            <ElStep :title="selectedTask.status === 'rework' ? '驳回重查' : '现场取证'" :status="selectedTask.status === 'rework' ? 'error' : undefined" />
+            <ElStep title="水印审核" />
+            <ElStep :title="selectedTask.status === 'cancelled' ? '已取消' : selectedTask.status === 'ended' ? '已结束' : '完成计费'" />
+          </ElSteps>
+        </div>
+
+        <!-- Core Task Metadata -->
+        <div class="info-grid">
+          <div v-if="selectedTask.case_number">
+            <div class="info-item__label">所属保险案件</div>
+            <div class="info-item__value mono">{{ selectedTask.case_number }}</div>
+          </div>
+          <div>
+            <div class="info-item__label">调查类型</div>
+            <div class="info-item__value">{{ taskTypes[selectedTask.task_type] }}</div>
+          </div>
+          <div v-if="selectedTask.hospital_id">
+            <div class="info-item__label">调查医院</div>
+            <div class="info-item__value">{{ hospitalName(selectedTask.hospital_id) }}</div>
+          </div>
+          <div>
+            <div class="info-item__label">要求截止时间（北京时间）</div>
+            <div class="info-item__value tabular" :class="selectedTask.overdue ? 'text-danger' : ''">{{ formatDateTime(selectedTask.due_at) }}</div>
+          </div>
+          <div v-if="insurer && selectedTask.investigator_org_id">
+            <div class="info-item__label">受托调查公司</div>
+            <div class="info-item__value">{{ partnerName(selectedTask.investigator_org_id) }}</div>
+          </div>
+          <div v-if="supervisor && selectedTask.assignee_id">
+            <div class="info-item__label">当前执行调查员</div>
+            <div class="info-item__value mono">{{ memberLogin(selectedTask.assignee_id) }}</div>
+          </div>
+          <div v-if="selectedTask.department">
+            <div class="info-item__label">科室 / 病区</div>
+            <div class="info-item__value">{{ selectedTask.department }}</div>
+          </div>
+          <div v-if="selectedTask.injured_contact">
+            <div class="info-item__label">伤员姓名</div>
+            <div class="info-item__value">{{ selectedTask.injured_contact.name }}</div>
+          </div>
+          <div v-if="selectedTask.contact || selectedTask.injured_contact?.phone">
+            <div class="info-item__label">联系途径</div>
+            <div class="info-item__value">{{ selectedTask.contact || selectedTask.injured_contact?.phone }}</div>
+          </div>
+          <div v-if="selectedTask.instructions" class="info-item--full">
+            <div class="info-item__label">保险委托调查要求</div>
+            <div class="info-item__value">{{ selectedTask.instructions }}</div>
+          </div>
+          <div v-if="selectedTask.notes" class="info-item--full">
+            <div class="info-item__label">保险内部备注（调查侧不可见）</div>
+            <div class="info-item__value">{{ selectedTask.notes }}</div>
+          </div>
+          <div v-if="selectedTask.reason" class="info-item--full">
+            <div class="info-item__label">取消原因</div>
+            <div class="info-item__value text-danger">{{ selectedTask.reason }}</div>
+          </div>
+        </div>
+
+        <!-- Draft Primary Actions (Insurer) -->
+        <div v-if="insurer && selectedTask.status === 'draft'" class="surface-card" style="margin-top: 16px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;">
+          <div>
+            <strong style="font-size: 14px;">草稿待发布</strong>
+            <p class="muted" style="font-size: 12px; margin-top: 2px;">发布后将即时推送给受托调查公司，并锁定当前委托价与服务价快照。</p>
+          </div>
+          <div style="display: flex; gap: 10px;">
+            <ElButton @click="editCurrentDraft">编辑草稿</ElButton>
+            <ElButton type="primary" :loading="busy" @click="publishCurrentTask">立即发布任务</ElButton>
+          </div>
+        </div>
+
+        <!-- Dispatch / Reassign Card (Supervisor) -->
+        <div
+          v-if="supervisor && ['pending_dispatch', 'in_progress', 'rework'].includes(selectedTask.status) && (!selfDispatch || selectedTask.assignee_id !== actor.id)"
+          class="surface-card"
+          style="margin-top: 16px;"
+        >
+          <div class="card-head" style="margin-bottom: 12px;">
+            <div>
+              <h3>{{ selectedTask.status === 'pending_dispatch' ? '指派外勤调查员' : '转派执行调查员' }}</h3>
+              <span class="card-head__meta">派单前敏感伤员信息自动屏蔽；转派后将立即撤销原调查员访问权限</span>
+            </div>
+          </div>
+          <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+            <ElSelect v-if="!selfDispatch" v-model="chosenInvestigator" placeholder="选择执行调查员（优先展示覆盖该医院人员）" style="flex: 1; min-width: 260px;">
+              <ElOption
+                v-for="item in roster"
+                :key="item.id"
+                :label="`${item.login}${item.covers_hospital ? ' · 覆盖该医院' : ''}${item.id === selectedTask.assignee_id ? '（当前执行人）' : ''}`"
+                :value="item.id"
+              >
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                  <span class="mono">{{ item.login }}</span>
+                  <div style="display: flex; gap: 6px;">
+                    <ElTag v-if="item.covers_hospital" type="success" size="small" effect="light">覆盖该医院</ElTag>
+                    <ElTag v-if="item.id === selectedTask.assignee_id" type="info" size="small">当前执行</ElTag>
+                  </div>
+                </div>
+              </ElOption>
+            </ElSelect>
+            <ElButton type="primary" :loading="busy" @click="dispatchCurrentTask">{{ dispatchLabel }}</ElButton>
+          </div>
+        </div>
+
+        <!-- Investigator Report Submission (when assigned to current user) -->
+        <ReportWorkflow
+          v-if="investigator && selectedTask.assignee_id === actor.id"
+          :key="selectedTask.id"
+          :task="selectedTask"
+          @changed="openTaskDrawer(selectedTask.id, true)"
+        />
+
+        <!-- Report Versions & Split-Pane Watermark Review Studio -->
+        <TaskReports
+          v-if="(insurer || selectedTask.can_read_report) && ['pending_review', 'rework', 'completed', 'ended', 'cancelled'].includes(selectedTask.status)"
+          :key="selectedTask.id + '-' + selectedTask.status"
+          :task="selectedTask"
+          :can-review="insurer"
+          @changed="openTaskDrawer(selectedTask.id, true)"
+        />
+
+        <!-- Platform Admin Controls -->
+        <RewardAdjustment
+          v-if="platform && ['in_progress', 'rework', 'pending_review'].includes(selectedTask.status)"
+          :key="'reward-' + selectedTask.id"
+          :task-id="selectedTask.id"
+        />
+        <DownloadGrants
+          v-if="platform && selectedTask.status !== 'draft'"
+          :key="'download-' + selectedTask.id"
+          :task-id="selectedTask.id"
+          kind="download"
+        />
+        <DownloadGrants
+          v-if="platform && selectedTask.status !== 'draft'"
+          :key="'preview-' + selectedTask.id"
+          :task-id="selectedTask.id"
+          kind="preview"
+        />
+
+        <!-- Full Process Audit Timeline -->
+        <section v-if="selectedTask.history?.length" class="surface-card" style="margin-top: 16px;">
+          <div class="card-head" style="margin-bottom: 14px;">
+            <h3>全链路流转留痕</h3>
+            <span class="card-head__meta">数据库事务级状态变迁记录，不可篡改</span>
+          </div>
+          <ElTimeline>
+            <ElTimelineItem
+              v-for="(item, idx) in selectedTask.history"
+              :key="idx"
+              :timestamp="formatDateTime(item.created_at)"
+              :type="item.status === 'completed' ? 'success' : item.status === 'rework' || item.status === 'cancelled' ? 'danger' : 'primary'"
+              placement="top"
+            >
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <strong style="font-size: 13px;">{{ historyActionLabels[item.action] ?? item.action }}</strong>
+                <span class="status-pill" :data-status="item.status">{{ taskStatuses[item.status] }}</span>
+              </div>
+            </ElTimelineItem>
+          </ElTimeline>
+        </section>
+      </template>
+    </ElDrawer>
+
+    <!-- ═══ DRAWER: CASE DETAIL + INJURED MANAGEMENT ═══ -->
+    <ElDrawer v-model="caseDrawerOpen" size="min(720px, 94vw)" destroy-on-close>
+      <template #header>
+        <div v-if="selectedCase" style="display: flex; align-items: center; gap: 10px;">
+          <span style="font-size: 17px; font-weight: 600;">案件详情</span>
+          <span class="task-id-code">{{ selectedCase.case_number }}</span>
+        </div>
+      </template>
+
+      <template v-if="selectedCase">
+        <div class="info-grid" style="margin-bottom: 18px;">
+          <div>
+            <div class="info-item__label">保险案件编号</div>
+            <div class="info-item__value mono">{{ selectedCase.case_number }}</div>
+          </div>
+          <div>
+            <div class="info-item__label">事故日期</div>
+            <div class="info-item__value tabular">{{ selectedCase.accident_date || '未填写' }}</div>
+          </div>
+        </div>
+
+        <div class="surface-card">
+          <div class="card-head">
+            <div>
+              <h3>关联伤员列表（{{ injuries.length }} 人）</h3>
+              <span class="card-head__meta">伤员敏感字段经 AEAD 密文落库，列表仅脱敏呈现便于核对</span>
+            </div>
+            <ElButton type="primary" size="small" @click="openInjuryModal()">+ 新增伤员</ElButton>
+          </div>
+
+          <ElEmpty v-if="!injuries.length && !detailBusy" description="该案件尚未录入伤员信息，请先添加伤员再发起调查任务。">
+            <ElButton type="primary" @click="openInjuryModal()">立即录入伤员</ElButton>
+          </ElEmpty>
+
+          <div v-else style="display: grid; gap: 10px;">
+            <div v-for="(item, idx) in injuries" :key="item.id" class="file-row" style="padding: 14px 16px;">
+              <div>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <strong style="font-size: 14px; color: var(--ink);">
+                    {{ item.masked_name ? `${item.masked_name}（伤员 #${idx + 1}）` : `伤员 #${idx + 1}` }}
+                  </strong>
+                  <ElTag size="small" effect="light">{{ hospitalName(item.hospital_id) }}</ElTag>
+                </div>
+                <div class="muted" style="font-size: 12px; margin-top: 4px;">点击右侧可直接为该伤员发起首次、跟进或出院医疗调查任务</div>
+              </div>
+              <div style="display: flex; gap: 8px; flex: none;">
+                <ElButton size="small" @click="openInjuryModal(item)">查看 / 编辑</ElButton>
+                <ElButton type="primary" size="small" @click="openNewTaskModal(item)">发起调查任务</ElButton>
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
+    </ElDrawer>
+
+    <!-- ═══ DIALOG: CREATE / EDIT CASE ═══ -->
+    <ElDialog v-model="caseDialogOpen" :title="caseForm.id ? '编辑案件信息' : '新建理赔案件'" width="460px" destroy-on-close>
+      <ElForm label-position="top" @submit.prevent="saveCase">
+        <ElFormItem label="保险公司内部案件编号（机构内唯一）" required>
+          <ElInput v-model="caseForm.case_number" maxlength="80" placeholder="例如：CLM-20261202-008" />
+        </ElFormItem>
+        <ElFormItem label="交通事故日期（选填）">
+          <input v-model="caseForm.accident_date" class="field-input" type="date">
+        </ElFormItem>
+      </ElForm>
+      <template #footer>
+        <ElButton @click="caseDialogOpen = false">取消</ElButton>
+        <ElButton type="primary" :loading="busy" @click="saveCase">{{ caseForm.id ? '保存修改' : '创建案件并录伤员' }}</ElButton>
+      </template>
+    </ElDialog>
+
+    <!-- ═══ DIALOG: CREATE / EDIT INJURED ═══ -->
+    <ElDialog v-model="injuryDialogOpen" :title="injuryForm.id ? '查看与编辑伤员信息' : '录入伤员信息'" width="500px" destroy-on-close>
+      <ElForm label-position="top" @submit.prevent="saveInjury">
+        <ElFormItem label="伤员姓名（密文存储）" required>
+          <ElInput v-model="injuryForm.name" maxlength="120" placeholder="请输入伤员姓名（演练请用虚构姓名）" />
+        </ElFormItem>
+        <ElFormItem label="就诊医院" required>
+          <ElSelect v-model="injuryForm.hospital_id" placeholder="选择合作目录医院" filterable style="width: 100%;">
+            <ElOption v-for="h in availableHospitals" :key="h.id" :label="h.name" :value="h.id" />
+          </ElSelect>
+        </ElFormItem>
+        <ElFormItem label="联系电话（按需选填，密文存储）">
+          <ElInput v-model="injuryForm.phone" maxlength="40" placeholder="选填" />
+        </ElFormItem>
+        <ElFormItem label="伤情及医院备注（选填）">
+          <ElInput v-model="injuryForm.notes" type="textarea" :rows="2" maxlength="1000" placeholder="选填：如初步受伤部位、门诊/住院情况" />
+        </ElFormItem>
+      </ElForm>
+      <template #footer>
+        <ElButton @click="injuryDialogOpen = false">取消</ElButton>
+        <ElButton type="primary" :loading="busy" @click="saveInjury">{{ injuryForm.id ? '保存伤员' : '保存并继续' }}</ElButton>
+      </template>
+    </ElDialog>
+
+    <!-- ═══ DIALOG: CREATE / EDIT TASK (With 1-Click Publish + Quick SLA) ═══ -->
+    <ElDialog v-model="taskDialogOpen" :title="editingTaskId ? '编辑任务草稿' : '发起伤情调查任务'" width="620px" destroy-on-close>
+      <ElForm label-position="top">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px;">
+          <ElFormItem label="目标伤员" required>
+            <ElSelect v-model="draftForm.injured_id" :disabled="Boolean(editingTaskId)" style="width: 100%;" @change="onInjuryChange">
+              <ElOption
+                v-for="(item, idx) in injuries"
+                :key="item.id"
+                :label="`${item.masked_name || `伤员 #${idx + 1}`} · ${hospitalName(item.hospital_id)}`"
+                :value="item.id"
+              />
+            </ElSelect>
+          </ElFormItem>
+          <ElFormItem label="调查类型" required>
+            <ElSelect v-model="draftForm.task_type" style="width: 100%;">
+              <ElOption v-for="(label, key) in taskTypes" :key="key" :label="label" :value="key" />
+            </ElSelect>
+          </ElFormItem>
+          <ElFormItem label="调查医院" required>
+            <ElSelect v-model="draftForm.hospital_id" filterable style="width: 100%;">
+              <ElOption v-for="h in availableHospitals" :key="h.id" :label="h.name" :value="h.id" />
+            </ElSelect>
+          </ElFormItem>
+          <ElFormItem label="受托调查公司（仅有效合作机构）" required>
+            <ElSelect v-model="draftForm.investigator_org_id" style="width: 100%;">
+              <ElOption v-for="p in partners" :key="p.id" :label="p.name" :value="p.id" />
+            </ElSelect>
+          </ElFormItem>
+        </div>
+
+        <ElFormItem label="要求截止时间（SLA）" required>
+          <div style="width: 100%; display: grid; gap: 8px;">
+            <div class="chip-row">
+              <button type="button" class="quick-chip" @click="setSlaHours(24)">24 小时加急</button>
+              <button type="button" class="quick-chip" @click="setSlaHours(48)">48 小时标准</button>
+              <button type="button" class="quick-chip" @click="setSlaHours(72)">72 小时常规</button>
+              <button type="button" class="quick-chip" @click="setSlaHours(168)">7 天内</button>
+            </div>
+            <input v-model="draftForm.due_at" class="field-input" type="datetime-local" required>
+          </div>
+        </ElFormItem>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px;">
+          <ElFormItem label="科室 / 病区（选填）">
+            <ElInput v-model="draftForm.department" maxlength="100" placeholder="例如：骨科二病区 15 床" />
+          </ElFormItem>
+          <ElFormItem label="可用联系途径（选填）">
+            <ElInput v-model="draftForm.contact" maxlength="200" placeholder="如家属或院方对接方式" />
+          </ElFormItem>
+        </div>
+
+        <ElFormItem label="具体调查要求" required>
+          <ElInput
+            v-model="draftForm.instructions"
+            type="textarea"
+            :rows="3"
+            maxlength="2000"
+            placeholder="请明确需核查的医疗资料清单（如入院记录、影像报告、手术记录、费用清单等）"
+          />
+        </ElFormItem>
+
+        <ElFormItem label="保险公司内部备注（选填，调查侧不可见）">
+          <ElInput v-model="draftForm.notes" type="textarea" :rows="2" maxlength="1000" placeholder="仅本保险公司业务人员可见" />
+        </ElFormItem>
+      </ElForm>
+      <template #footer>
+        <ElButton @click="taskDialogOpen = false">取消</ElButton>
+        <ElButton :loading="busy" @click="submitTaskForm(false)">仅保存草稿</ElButton>
+        <ElButton type="primary" :loading="busy" @click="submitTaskForm(true)">保存并立即发布</ElButton>
+      </template>
+    </ElDialog>
+
+    <!-- ═══ DIALOG: CANCEL TASK CONFIRMATION ═══ -->
+    <ElDialog v-model="cancelDialogOpen" title="确认取消调查任务" width="460px" destroy-on-close>
+      <div class="alert-box alert-box--warning" style="margin-bottom: 14px;">
+        <span>取消后任务将立即变为终态「已取消」，撤销调查侧在途访问且不产生正常费用（终态不可重新打开）。</span>
+      </div>
+      <ElForm label-position="top" @submit.prevent="confirmCancelTask">
+        <ElFormItem label="取消原因（必填，密文留痕）" required>
+          <ElInput v-model="cancelReason" type="textarea" :rows="3" maxlength="500" placeholder="请说明取消委托的具体原因…" />
+        </ElFormItem>
+      </ElForm>
+      <template #footer>
+        <ElButton @click="cancelDialogOpen = false">暂不取消</ElButton>
+        <ElButton type="danger" :loading="busy" @click="confirmCancelTask">确认取消任务</ElButton>
+      </template>
+    </ElDialog>
+
+    <!-- ═══ DIALOG: ADD / EDIT HOSPITAL ═══ -->
+    <ElDialog v-model="hospitalDialogOpen" :title="hospitalForm.id ? '编辑医院目录' : '新增合作医院'" width="440px" destroy-on-close>
+      <ElForm label-position="top" @submit.prevent="saveHospital">
+        <ElFormItem label="医院名称" required>
+          <ElInput v-model="hospitalForm.name" maxlength="120" placeholder="请输入医院全称" />
+        </ElFormItem>
+        <ElFormItem label="启用状态">
+          <ElSwitch v-model="hospitalForm.active" active-text="启用" inactive-text="停用" />
+        </ElFormItem>
+      </ElForm>
+      <template #footer>
+        <ElButton @click="hospitalDialogOpen = false">取消</ElButton>
+        <ElButton type="primary" :loading="busy" @click="saveHospital">保存</ElButton>
+      </template>
+    </ElDialog>
+  </div>
 </template>

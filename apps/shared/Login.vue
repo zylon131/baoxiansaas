@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import { api, ApiError, message, type Actor } from './api'
 import claimsWorkspace from './assets/claims-workspace.webp'
 
@@ -39,59 +39,166 @@ async function signIn() {
     busy.value = false
   }
 }
+
+watch(otp, value => {
+  const digits = value.replace(/\D/g, '').slice(0, 6)
+  if (digits !== value) otp.value = digits
+  if (showOtp.value && digits.length === 6 && !busy.value) {
+    void signIn()
+  }
+})
 </script>
 
 <template>
   <div class="login-page" :class="{ 'login-page--mobile': mobile }">
     <header class="entry-header">
       <div class="brand-lockup">
-        <div class="brand-mark" aria-hidden="true"><span></span></div>
-        <strong>保险伤情调查服务平台</strong>
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="m9 12 2 2 4-4"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">保险伤情调查服务平台</div>
+          <div class="brand-sub">机构合规协同 · 加密病历交付</div>
+        </div>
       </div>
       <a class="entry-switch" :href="mobile ? '/pc/' : '/h5/'">
-        {{ mobile ? '电脑工作台' : '调查员手机入口' }} <span aria-hidden="true">↗</span>
+        <span>{{ mobile ? '电脑工作台' : '调查员手机端' }}</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M7 17 17 7"/><path d="M7 7h10v10"/>
+        </svg>
       </a>
     </header>
+
     <main class="entry-layout">
       <section class="entry-context" aria-labelledby="entry-context-title">
-        <h2 id="entry-context-title">保险伤情调查工作台</h2>
-        <p>集中处理伤情调查委托、资料交付和报告审核。</p>
-        <img :src="claimsWorkspace" width="1320" height="826" alt="" fetchpriority="high">
-        <ol aria-label="调查业务流程">
-          <li>调查委托</li>
-          <li>资料提交</li>
-          <li>审核计费</li>
-        </ol>
-      </section>
-      <section class="login-panel" aria-labelledby="entry-title">
-        <h1 id="entry-title">{{ mobile ? '调查员登录' : '工作台登录' }}</h1>
-        <p class="login-intro">{{ mobile ? '登录后查看任务、提交报告。' : '使用机构分配的账号进入工作台。' }}</p>
-        <form class="form-grid" @submit.prevent="signIn" :aria-busy="busy">
-          <div class="entry-field">
-            <label for="login">账号</label>
-            <input id="login" v-model.trim="login" name="username" required maxlength="64"
-                   autocomplete="username" spellcheck="false" autocapitalize="none" autocorrect="off"
-                   @input="showOtp = false; otp = ''; error = ''">
-          </div>
-          <div class="entry-field">
-            <label for="password">密码</label>
-            <div class="password-field">
-              <input id="password" v-model="password" name="password" required maxlength="128"
-                     :type="revealPassword ? 'text' : 'password'" autocomplete="current-password">
-              <button type="button" class="password-toggle" aria-controls="password"
-                      @click="revealPassword = !revealPassword">{{ revealPassword ? '隐藏' : '显示' }}</button>
+        <div class="entry-eyebrow">
+          <span class="entry-eyebrow__dot" aria-hidden="true"></span>
+          <span>多机构行级隔离 · 医疗数据合规托管</span>
+        </div>
+        <h2 id="entry-context-title">人伤调查全流程合规协同工作台</h2>
+        <p>面向保险公司与第三方调查机构，打通交通事故伤员医疗资料委托、现场交付、动态水印审核与自动费用对账。</p>
+
+        <div class="entry-media-frame">
+          <img :src="claimsWorkspace" width="1320" height="826" alt="伤情调查卷宗协同场景" fetchpriority="high">
+          <div class="entry-trust-strip">
+            <div class="entry-trust-item">
+              <strong>AEAD 逐条密文存储</strong>
+              <span>伤员信息与附件全程加密，默认最小权限可见</span>
+            </div>
+            <div class="entry-trust-item">
+              <strong>动态访问者水印预览</strong>
+              <span>逐页防泄密审阅，原件下载须经独立审批留痕</span>
+            </div>
+            <div class="entry-trust-item">
+              <strong>价格快照 · 唯一计费</strong>
+              <span>发布与派单自动锁价，审核通过事务内防重复入账</span>
             </div>
           </div>
-          <div v-if="showOtp" class="entry-verification">
-            <label for="otp">验证器验证码</label>
-            <p id="otp-help">打开已绑定的手机验证器，输入当前 6 位动态码。首次绑定请向管理员领取本账号的二维码。</p>
-            <input id="otp" ref="otpInput" v-model="otp" name="otp" type="text" required
-                   inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"
-                   aria-describedby="otp-help">
+        </div>
+
+        <ol class="entry-steps" aria-label="调查业务流程">
+          <li class="entry-step-card">
+            <span class="entry-step-num">STEP 01</span>
+            <strong>精准调查委托</strong>
+            <span>建案录伤员，自动校验合作关系与重复委托提醒</span>
+          </li>
+          <li class="entry-step-card">
+            <span class="entry-step-num">STEP 02</span>
+            <strong>外勤加密交付</strong>
+            <span>按医院覆盖派单，手机端加密上传、扫描校验后提交</span>
+          </li>
+          <li class="entry-step-card">
+            <span class="entry-step-num">STEP 03</span>
+            <strong>水印审核计费</strong>
+            <span>分栏审阅病历，认可即按锁价生成三方清晰对账明细</span>
+          </li>
+        </ol>
+      </section>
+
+      <section class="login-panel" aria-labelledby="entry-title">
+        <div v-if="mobile" class="mobile-login-banner">
+          <h2>外勤调查员专属入口</h2>
+          <p>实时接收派单、医院现场上传病历报告、随时核对本人报酬。</p>
+        </div>
+        <h1 id="entry-title">{{ mobile ? '账号登录' : '登录工作台' }}</h1>
+        <p class="login-intro">{{ mobile ? '请使用机构分配的调查员账号进入任务。' : '请使用所属机构分配的受控账号进入系统。' }}</p>
+
+        <form class="form-grid" @submit.prevent="signIn" :aria-busy="busy">
+          <div class="entry-field">
+            <label for="login">机构账号</label>
+            <input
+              id="login"
+              v-model.trim="login"
+              class="field-input"
+              name="username"
+              placeholder="请输入账号名"
+              required
+              maxlength="64"
+              autocomplete="username"
+              spellcheck="false"
+              autocapitalize="none"
+              autocorrect="off"
+              @input="showOtp = false; otp = ''; error = ''"
+            >
           </div>
-          <div v-if="error" class="error" role="alert">{{ error }}</div>
-          <button class="primary" :disabled="busy">{{ busy ? '正在登录' : showOtp ? '验证并登录' : '登录' }}</button>
+          <div class="entry-field">
+            <label for="password">登录密码</label>
+            <div class="password-field">
+              <input
+                id="password"
+                v-model="password"
+                class="field-input"
+                name="password"
+                placeholder="请输入密码"
+                required
+                maxlength="128"
+                :type="revealPassword ? 'text' : 'password'"
+                autocomplete="current-password"
+              >
+              <button type="button" class="password-toggle" aria-controls="password" @click="revealPassword = !revealPassword">
+                {{ revealPassword ? '隐藏' : '显示' }}
+              </button>
+            </div>
+          </div>
+
+          <div v-if="showOtp" class="entry-verification">
+            <label for="otp">验证器 6 位动态码（MFA）</label>
+            <p id="otp-help">打开已绑定的手机验证器，输入当前 6 位数字（输满 6 位自动提交）。首次绑定请向管理员领取二维码。</p>
+            <input
+              id="otp"
+              ref="otpInput"
+              v-model="otp"
+              class="field-input"
+              name="otp"
+              type="text"
+              placeholder="000000"
+              required
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              pattern="[0-9]{6}"
+              maxlength="6"
+              aria-describedby="otp-help"
+            >
+          </div>
+
+          <div v-if="error" class="alert-box alert-box--error" role="alert">
+            <span>{{ error }}</span>
+          </div>
+
+          <button class="btn-primary" style="width: 100%; height: 44px; font-size: 15px;" :disabled="busy">
+            {{ busy ? '正在校验身份…' : showOtp ? '验证并进入工作台' : '登录工作台' }}
+          </button>
         </form>
+
+        <div class="login-footnote">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+          </svg>
+          <span>受控内网/HTTPS 加密会话 · 全链路敏感操作强制审计留痕</span>
+        </div>
       </section>
     </main>
   </div>

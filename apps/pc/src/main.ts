@@ -1,6 +1,7 @@
 import { createApp } from 'vue'
-import 'element-plus/es/components/button/style/css'
+import { ElLoading } from 'element-plus'
+import 'element-plus/dist/index.css'
 import '../../shared/style.css'
 import App from './App.vue'
 
-createApp(App).mount('#app')
+createApp(App).directive('loading', ElLoading.directive).mount('#app')
