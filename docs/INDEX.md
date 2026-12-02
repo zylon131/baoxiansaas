@@ -1,6 +1,6 @@
 # 项目文档总览
 
-**2026-12-02 · MVP 虚构数据体验已开放（已更新至演示级 UI 新版）。** 当前应用版本 `60de5387a551`。指定阿里云 ECS 从已授权的测试网络访问，保险侧与调查侧各使用一个账号。新版本已完成全量 PC/H5 UI 升级、分栏水印审核台、元口径对账导出及公网 HTTPS 实测，龙哥的整体体验及手机真机验证待完成。[两侧测试指南](testing/MVP-USER-TEST.md) · [实测证据](testing/MVP-ECS-VERIFICATION.md)
+**2026-12-02 · MVP 虚构数据体验已开放（已更新至演示级 UI 新版）。** 当前应用版本 `89b41cfddff8`。指定阿里云 ECS 从已授权的测试网络访问，平台侧（`demo-admin` 兼任运营管理员与财务）、保险侧（`demo-insurer`）与调查侧（`demo-supervisor`）各使用一个账号。新版本已完成全量 PC/H5 UI 升级、合作机构增改启停、分栏水印审核台、元口径对账导出及公网 HTTPS 实测，龙哥的整体体验及手机真机验证待完成。[测试指南](testing/MVP-USER-TEST.md) · [实测证据](testing/MVP-ECS-VERIFICATION.md)
 
 ## 当前状态
 

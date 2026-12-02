@@ -2,7 +2,13 @@
 
 这里按版本记录实际执行的测试。当前操作见 [两侧体验指南](MVP-USER-TEST.md)，真实数据试点的待验项见 [W5 集成验收](W5-acceptance.md)。
 
-## 当前版本 · 甲方演示级 UI/UX 升级复测 · 2026-12-02
+## 当前版本 · 平台权限收口与机构改名复测 · 2026-12-02
+
+- 版本 `89b41cfddff8`。PC/H5 类型检查、构建及 Python 编译通过。发布包 `executive-ui-89b41cfddff8.tar.gz`（SHA-256 `142efff89d3d3f75b7a2c39be1803c6cec39c14a4295e2a059ee9635b6e547a4`）经校验后更新至 ECS `insurance-mvp-ecs-test`。
+- 执行 `demo.two_sided` 后查库核实：`demo-admin` 已启用且角色为 `{finance, platform_admin}`，`demo-insurer`（`{insurer_staff}`）与 `demo-supervisor`（`{investigator, supervisor}`）保持启用，`demo-finance` 与 `demo-investigator` 保持暂停。
+- ECS `nginx -t`、HTTPS `/api/health` 返回 200，`host-before.tsv` 与 `releases/89b41cfddff8/host-after.tsv` 逐行一致，原有容器未受任何影响。
+
+## 历史验证 · 甲方演示级 UI/UX 升级复测 · 2026-12-02
 
 - 版本 `60de5387a551`。本地 PC、H5 的 `npm run check`（`vue-tsc --noEmit`）与 `npm run build` 零报错通过，后端 `python -m compileall` 通过；本地预演环境完成 6 个核心视图（PC `1440×900` 登录、任务中心、任务抽屉、左右分栏水印审核台、费用看板及 H5 `390×844` 外勤任务）浏览器视觉验收，零控制台报错、零文档及表格横向溢出。
 - 发布包 `executive-ui-60de5387a551.tar.gz`（SHA-256 `d3de3bb80f33df921cf9877fc09b350ccbcee835cc76951a3cea5db280d02ef4`）上传至指定 ECS `/opt/insurance-mvp-acceptance`，以第六层覆盖文件 `compose.demo.executive-ui.yaml` 仅重建 `api` 与 `gateway` 容器至 `60de5387a551`，保留原 `database`、`parser` 数据卷与既有两侧测试账号。
