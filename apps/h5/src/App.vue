@@ -114,10 +114,23 @@ onMounted(load)
     </main>
 
     <VanTabbar v-model="page" fixed safe-area-inset-bottom :border="true" style="max-width: 540px; left: 50%; transform: translateX(-50%);">
-      <VanTabbarItem name="tasks" icon="orders-o" :badge="taskCount > 0 ? taskCount : undefined">
+      <VanTabbarItem name="tasks" :badge="taskCount > 0 ? taskCount : undefined">
+        <template #icon>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect width="8" height="4" x="8" y="2" rx="1"/>
+            <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+            <path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/>
+          </svg>
+        </template>
         我的任务
       </VanTabbarItem>
-      <VanTabbarItem name="fees" icon="balance-o">
+      <VanTabbarItem name="fees">
+        <template #icon>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect width="20" height="14" x="2" y="5" rx="2"/>
+            <line x1="2" x2="22" y1="10" y2="10"/>
+          </svg>
+        </template>
         {{ actor.roles.includes('supervisor') ? '调查费用' : '本人报酬' }}
       </VanTabbarItem>
     </VanTabbar>

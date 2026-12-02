@@ -28,7 +28,14 @@ const pending = computed(() => files.value.some(file => file.status === 'pending
 const hasFailed = computed(() => files.value.some(file => file.status === 'failed'))
 const readyCount = computed(() => files.value.filter(file => file.status === 'ready').length)
 const needsAttachment = computed(() => outcome.value !== 'unavailable')
-const canSubmit = computed(() => !busy.value && !pending.value && !hasFailed.value && !!description.value.trim() && (!needsAttachment.value || readyCount.value > 0))
+const submitHint = computed(() => {
+  if (pending.value) return '等待附件校验完成…'
+  if (hasFailed.value) return '请先移除校验未通过的附件'
+  if (!description.value.trim()) return '请填写现场调查说明'
+  if (needsAttachment.value && readyCount.value === 0) return '“全部/部分取得”需先上传至少 1 份可提交附件'
+  return ''
+})
+const canSubmit = computed(() => !busy.value && !submitHint.value)
 const root = computed(() => '/api/reports/tasks/' + props.task.id)
 
 let request: XMLHttpRequest | undefined
@@ -328,6 +335,9 @@ onUnmounted(() => {
       <div v-else class="alert-box alert-box--warning">附件存储服务暂未启用，仅支持“无法取得”说明提交。</div>
 
       <div class="report-actions">
+        <span v-if="submitHint && !busy" class="muted" style="font-size: 12px; margin-right: auto; align-self: center;">
+          {{ submitHint }}
+        </span>
         <button type="button" class="btn-secondary" :disabled="busy" @click="saveOnly">保存加密草稿</button>
         <button class="btn-primary" :disabled="!canSubmit">
           {{ pending ? '等待附件校验完成…' : '正式提交报告' }}

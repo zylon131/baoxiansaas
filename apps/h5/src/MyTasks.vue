@@ -62,8 +62,8 @@ onMounted(refresh)
     <template v-if="current">
       <div class="mobile-card">
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;">
-          <VanButton size="small" plain icon="arrow-left" @click="refresh">返回列表</VanButton>
-          <VanButton size="small" plain icon="replay" :loading="busy" @click="openDetail(current.id)">刷新状态</VanButton>
+          <VanButton size="small" plain @click="refresh">‹ 返回列表</VanButton>
+          <VanButton size="small" plain :loading="busy" @click="openDetail(current.id)">刷新状态</VanButton>
         </div>
 
         <div v-if="error" class="alert-box alert-box--error" style="margin-bottom: 12px;">{{ error }}</div>
@@ -124,7 +124,7 @@ onMounted(refresh)
             {{ overdueCount > 0 ? `其中 ${overdueCount} 单已超期，请优先跟进` : '点击任务卡片进入现场报告上传' }}
           </div>
         </div>
-        <VanButton size="small" plain icon="replay" :loading="busy" @click="refresh">刷新</VanButton>
+        <VanButton size="small" plain :loading="busy" @click="refresh">刷新</VanButton>
       </div>
 
       <div v-if="error" class="alert-box alert-box--error" style="margin-bottom: 12px;">{{ error }}</div>
