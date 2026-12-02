@@ -49,16 +49,21 @@ onMounted(load)
     <VanButton @click="load">重试</VanButton>
   </main>
   <Login v-else-if="!actor" mobile @signed-in="actor = $event" />
-  <div v-else>
-    <header class="topbar"><div><h1>调查员工作台</h1><p>{{ actor.login }}</p></div></header>
+  <div v-else class="mobile-shell">
+    <header class="topbar">
+      <div class="brand-lockup">
+        <div class="brand-mark" aria-hidden="true"><span></span></div>
+        <div><h1>调查员工作台</h1><p>{{ actor.login }}</p></div>
+      </div>
+      <VanButton :loading="loggingOut" @click="signOut">退出登录</VanButton>
+    </header>
     <main class="workspace">
-      <nav class="work-actions" aria-label="调查员工作台">
-        <VanButton :aria-pressed="page === 'tasks'" @click="page = 'tasks'">我的任务</VanButton>
-        <VanButton :aria-pressed="page === 'fees'" @click="page = 'fees'">本人费用</VanButton>
+      <nav class="mobile-tabs" aria-label="调查员工作台">
+        <button class="nav-button" :aria-current="page === 'tasks' ? 'page' : undefined" @click="page = 'tasks'">我的任务</button>
+        <button class="nav-button" :aria-current="page === 'fees' ? 'page' : undefined" @click="page = 'fees'">本人费用</button>
       </nav>
       <MyTasks v-if="page === 'tasks'" />
       <FeeWorkspace v-else :actor="actor" mobile />
-      <VanButton block :loading="loggingOut" @click="signOut">退出登录</VanButton>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
     </main>
   </div>

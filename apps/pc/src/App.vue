@@ -226,16 +226,24 @@ onMounted(start)
     <ElButton @click="start">重试</ElButton>
   </main>
   <Login v-else-if="!actor" @signed-in="signedIn" />
-  <div v-else>
+  <div v-else class="desktop-shell">
     <header class="topbar">
-      <div><h1>保险伤情调查</h1><p>{{ actor.login }} · {{ actor.roles.map(role => roleLabels[role]).join('、') }}</p></div>
-      <ElButton :disabled="busy" @click="signOut">退出登录</ElButton>
+      <div class="brand-lockup">
+        <div class="brand-mark" aria-hidden="true"><span></span></div>
+        <h1>保险伤情调查</h1>
+      </div>
+      <div class="account-strip">
+        <div><strong>{{ actor.login }}</strong><p>{{ actor.roles.map(role => roleLabels[role]).join('、') }}</p></div>
+        <ElButton :disabled="busy" @click="signOut">退出登录</ElButton>
+      </div>
     </header>
-    <main class="workspace">
-      <nav class="menu" aria-label="工作台菜单">
+    <aside class="desktop-sidebar">
+      <nav aria-label="工作台菜单">
         <button v-for="tab in visiblePages" :key="tab" class="nav-button" :disabled="busy"
                 :aria-current="tab === page ? 'page' : undefined" @click="pick(tab)">{{ pageLabels[tab] }}</button>
       </nav>
+    </aside>
+    <main class="workspace">
       <WorkWorkspace v-if="page === 'work'" :actor="actor" />
       <PriceWorkspace v-else-if="page === 'prices'" />
       <FeeWorkspace v-else-if="page === 'fees'" :actor="actor" />

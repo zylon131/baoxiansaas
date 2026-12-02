@@ -53,7 +53,7 @@ onMounted(refresh)
     <div v-else-if="current" class="task-detail">
       <p class="mono">{{ current.task_number }}</p>
       <dl class="work-definition">
-        <dt>状态</dt><dd>{{ taskStatuses[current.status] }}</dd>
+        <dt>状态</dt><dd><span class="status-pill" :data-status="current.status">{{ taskStatuses[current.status] }}</span></dd>
         <dt>医院</dt><dd>{{ hospitals.find(item => item.id === current?.hospital_id)?.name ?? '—' }}</dd>
         <dt>截止时间</dt><dd>{{ localTime(current.due_at) }} {{ current.overdue ? '已超期' : '' }}</dd>
         <template v-if="current.department"><dt>科室或病区</dt><dd>{{ current.department }}</dd></template>
@@ -70,7 +70,10 @@ onMounted(refresh)
     <ul v-else class="work-task-list">
       <li v-for="task in tasks" :key="task.id">
         <button class="secondary" @click="detail(task.id)">
-          <span><strong>{{ taskTypes[task.task_type] }}调查</strong> · {{ taskStatuses[task.status] }}</span>
+          <span class="mobile-task-heading">
+            <strong>{{ taskTypes[task.task_type] }}调查</strong>
+            <span class="status-pill" :data-status="task.status">{{ taskStatuses[task.status] }}</span>
+          </span>
           <span class="muted">{{ localTime(task.due_at) }} {{ task.overdue ? '已超期' : '' }}</span>
         </button>
       </li>

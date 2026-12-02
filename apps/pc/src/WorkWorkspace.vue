@@ -376,7 +376,7 @@ onMounted(() => run(reload))
           <thead><tr><th scope="col">任务编号</th><th scope="col">类型</th><th scope="col">状态</th><th scope="col">截止时间</th><th scope="col">操作</th></tr></thead>
           <tbody><tr v-for="item in tasks" :key="item.id">
             <td class="mono">{{ item.task_number }}</td><td>{{ taskTypes[item.task_type] }}</td>
-            <td>{{ taskStatuses[item.status] }} {{ item.overdue ? ' · 已超期' : '' }}</td>
+            <td><span class="status-pill" :data-status="item.status">{{ taskStatuses[item.status] }}</span> {{ item.overdue ? ' · 已超期' : '' }}</td>
             <td>{{ localTime(item.due_at) }}</td>
             <td><button class="secondary" :disabled="busy" @click="openTask(item.id)">查看任务</button></td>
           </tr></tbody>
@@ -387,7 +387,7 @@ onMounted(() => run(reload))
       <h2>任务详情</h2>
       <p class="mono">{{ selectedTask.task_number }}</p>
       <dl class="work-definition">
-        <dt>状态</dt><dd>{{ taskStatuses[selectedTask.status] }}</dd>
+        <dt>状态</dt><dd><span class="status-pill" :data-status="selectedTask.status">{{ taskStatuses[selectedTask.status] }}</span></dd>
         <template v-if="selectedTask.hospital_id"><dt>医院</dt><dd>{{ nameByHospital(selectedTask.hospital_id) }}</dd></template>
         <template v-if="selectedTask.instructions"><dt>调查要求</dt><dd>{{ selectedTask.instructions }}</dd></template>
         <template v-if="selectedTask.reason"><dt>取消原因</dt><dd>{{ selectedTask.reason }}</dd></template>
