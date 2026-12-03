@@ -38,11 +38,27 @@ export const feeTypeOptions = [{ text: '全部类型', value: '' as TaskType | '
 )
 
 const timezone = 'Asia/Shanghai'
-export function beijingDate(offsetDays = 0) {
-  const date = new Date(Date.now() + offsetDays * 86400_000)
+export function beijingDate(offsetDays = 0, now = Date.now()) {
+  const date = new Date(now + offsetDays * 86400_000)
   const parts = new Intl.DateTimeFormat('en', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' })
     .formatToParts(date)
   return ['year', 'month', 'day'].map(p => parts.find(i => i.type === p)?.value).join('-')
+}
+
+/** 快捷区间对应的北京时间日期范围（含首尾）。 */
+export function presetRange(preset: Exclude<FeePreset, 'custom'>, now = Date.now()): { start: string, end: string } {
+  const today = beijingDate(0, now)
+  const [year, month] = today.split('-').map(Number)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  if (preset === 'this_month') return { start: `${year}-${pad(month!)}-01`, end: today }
+  if (preset === 'last_30') return { start: beijingDate(-29, now), end: today }
+  if (preset === 'last_month') {
+    const prevYear = month === 1 ? year! - 1 : year!
+    const prevMonth = month === 1 ? 12 : month! - 1
+    const lastDay = new Date(prevYear, prevMonth, 0).getDate()
+    return { start: `${prevYear}-${pad(prevMonth)}-01`, end: `${prevYear}-${pad(prevMonth)}-${pad(lastDay)}` }
+  }
+  return { start: `${year}-01-01`, end: today }
 }
 
 /** 费用页的共用逻辑：电脑端与手机端只差控件与布局。 */
@@ -79,24 +95,9 @@ export function useFees(actor: Actor) {
 
   function applyPreset(preset: Exclude<FeePreset, 'custom'>) {
     activePreset.value = preset
-    const now = beijingDate(0)
-    const [y, m] = now.split('-').map(Number)
-    if (preset === 'this_month') {
-      start.value = `${y}-${String(m).padStart(2, '0')}-01`
-      end.value = now
-    } else if (preset === 'last_30') {
-      start.value = beijingDate(-29)
-      end.value = now
-    } else if (preset === 'last_month') {
-      const prevYear = m === 1 ? y! - 1 : y!
-      const prevMonth = m === 1 ? 12 : m! - 1
-      const lastDay = new Date(prevYear, prevMonth, 0).getDate()
-      start.value = `${prevYear}-${String(prevMonth).padStart(2, '0')}-01`
-      end.value = `${prevYear}-${String(prevMonth).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
-    } else {
-      start.value = `${y}-01-01`
-      end.value = now
-    }
+    const range = presetRange(preset)
+    start.value = range.start
+    end.value = range.end
     void run(query)
   }
 

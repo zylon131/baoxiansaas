@@ -176,3 +176,14 @@ export function taskStepState(task: Pick<Task, 'status' | 'history'>): TaskStepS
   }
   return { reached: taskStepIndex(task.status), final: 'success' }
 }
+
+// 需要调查员处理的状态排前：驳回重查 > 调查中 > 待审核（无需处理）。
+const ACTION_RANK: Record<string, number> = { rework: 0, in_progress: 1, pending_review: 2 }
+
+/** H5 任务列表排序：超期最前，其后按处理紧急度，再按截止时间从早到晚。 */
+export function sortTasks<T extends Pick<Task, 'status' | 'overdue' | 'due_at'>>(tasks: T[]): T[] {
+  return [...tasks].sort((a, b) =>
+    Number(b.overdue) - Number(a.overdue)
+    || (ACTION_RANK[a.status] ?? 3) - (ACTION_RANK[b.status] ?? 3)
+    || a.due_at.localeCompare(b.due_at))
+}

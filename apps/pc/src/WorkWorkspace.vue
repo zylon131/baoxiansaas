@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, defineComponent, h, onMounted, ref, watch } from 'vue'
 import {
-  ElButton, ElCheckbox, ElCheckboxGroup, ElDatePicker, ElDialog, ElDrawer, ElEmpty,
+  ElButton, ElCheckbox, ElCheckboxGroup, ElDialog, ElDrawer, ElEmpty,
   ElForm, ElFormItem, ElInput, ElMessage, ElMessageBox, ElOption, ElPagination, ElSelect,
   ElStep, ElSteps, ElSwitch, ElTable, ElTableColumn, ElTag, ElTimeline, ElTimelineItem, ElTooltip,
 } from 'element-plus'
@@ -17,8 +17,22 @@ import {
   type Hospital, type Task, type TaskStatus, type TaskType,
 } from '../../shared/work'
 
-const props = defineProps<{ actor: Actor, area?: Area }>()
-const emit = defineEmits<{ pendingCount: [count: number], 'update:area': [area: Area] }>()
+const props = defineProps<{ actor: Actor, area?: Area, taskId?: string, review?: boolean }>()
+const emit = defineEmits<{
+  pendingCount: [count: number]
+  'update:area': [area: Area]
+  // 任务抽屉与审核台的开关同步到地址栏：id 为空表示关闭抽屉。
+  navigate: [id: string | undefined, review: boolean]
+}>()
+
+// 日期控件体积大且只在弹窗里用，首次打开弹窗时再加载。
+const LazyDatePicker = defineAsyncComponent({
+  loader: () => import('element-plus/es/components/date-picker/index'),
+  loadingComponent: defineComponent({
+    inheritAttrs: false,
+    setup: () => () => h(ElInput, { modelValue: '正在加载日期控件…', disabled: true }),
+  }),
+})
 
 const platform = props.actor.roles.includes('platform_admin')
 const insurer = props.actor.roles.includes('insurer_staff')
@@ -279,6 +293,16 @@ watch(() => props.area, value => {
   if (value && areas.includes(value) && value !== area.value) changeArea(value, false)
 })
 
+// 正在读取详情的任务：点击处理已发起请求时，地址变化触发的监听不再重复请求。
+let openingId = ''
+// 地址栏里的任务：分享链接、刷新或前进后退切换到某个任务时打开抽屉；清空时关闭。
+// 关闭过的任务仍在 selectedTask 里，所以还要看抽屉是否开着。
+watch(() => props.taskId, id => {
+  if (id && id !== openingId && (id !== selectedTask.value?.id || !taskDrawerOpen.value)) void openTaskDrawer(id)
+  else if (!id && taskDrawerOpen.value) taskDrawerOpen.value = false
+}, { immediate: true })
+watch(taskDrawerOpen, open => { if (!open) emit('navigate', undefined, false) })
+
 // ─── Hospital CRUD ───
 function openHospitalModal(item?: Hospital) {
   hospitalForm.value = item ? { ...item } : { id: '', name: '', active: true }
@@ -500,6 +524,8 @@ async function submitTaskForm(publishImmediately: boolean) {
 
 // ─── Task Detail Drawer & Actions ───
 async function openTaskDrawer(id: string, refreshList = false) {
+  if (id !== props.taskId) emit('navigate', id, false)
+  openingId = id
   taskDrawerOpen.value = true
   detailBusy.value = true
   chosenInvestigator.value = ''
@@ -513,9 +539,12 @@ async function openTaskDrawer(id: string, refreshList = false) {
       roster.value = await api<Member[]>(work + '/investigators?hospital_id=' + encodeURIComponent(h))
     }
   } catch (err) {
+    // 链接指向的任务当前账号看不到时，不留一个空抽屉。
+    if (selectedTask.value?.id !== id) taskDrawerOpen.value = false
     ElMessage.error(message(err))
   } finally {
     detailBusy.value = false
+    openingId = ''
   }
 }
 
@@ -1106,6 +1135,8 @@ onMounted(() => void run(async () => {
           :key="selectedTask.id + '-' + selectedTask.status"
           :task="selectedTask"
           :can-review="insurer"
+          :review="!!props.review && props.taskId === selectedTask.id"
+          @studio="open => emit('navigate', selectedTask!.id, open)"
           @changed="openTaskDrawer(selectedTask.id, true)"
         />
 
@@ -1225,7 +1256,7 @@ onMounted(() => void run(async () => {
           <ElInput v-model="caseForm.case_number" maxlength="80" placeholder="例如：CLM-20261202-008" />
         </ElFormItem>
         <ElFormItem label="交通事故日期（选填）">
-          <ElDatePicker v-model="caseForm.accident_date" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" style="width: 100%;" />
+          <LazyDatePicker v-model="caseForm.accident_date" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" style="width: 100%;" />
         </ElFormItem>
       </ElForm>
       <template #footer>
@@ -1303,7 +1334,7 @@ onMounted(() => void run(async () => {
               <button type="button" class="quick-chip" @click="setSlaHours(72)">72 小时常规</button>
               <button type="button" class="quick-chip" @click="setSlaHours(168)">7 天内</button>
             </div>
-            <ElDatePicker
+            <LazyDatePicker
               v-model="draftForm.due_at"
               type="datetime"
               value-format="YYYY-MM-DDTHH:mm"

@@ -1,30 +1,26 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { Button as VanButton, Empty as VanEmpty, Loading as VanLoading, Tag as VanTag, showToast } from 'vant'
 import ReportWorkflow from '../../shared/ReportWorkflow.vue'
 import { api, message } from '../../shared/api'
-import { copyText, formatDateTime, shortTaskNumber, taskStatuses, taskTypes, type Hospital, type Task } from '../../shared/work'
+import { copyText, formatDateTime, shortTaskNumber, sortTasks, taskStatuses, taskTypes, type Hospital, type Task } from '../../shared/work'
 
 const emit = defineEmits<{ countChange: [count: number] }>()
 
 type Filter = 'all' | 'todo' | 'review'
-// 需要调查员处理的状态排前：驳回重查 > 调查中 > 待审核（无需处理）。
-const ACTION_RANK: Record<string, number> = { rework: 0, in_progress: 1, pending_review: 2 }
-
 const tasks = ref<Task[]>([])
 const hospitals = ref<Hospital[]>([])
 const current = ref<Task>()
 const error = ref('')
 const busy = ref(false)
 const filter = ref<Filter>('all')
+// 刚提交的任务在列表里短暂高亮，提示它已转为待审核。
+const highlightId = ref('')
+let highlightTimer: number | undefined
 
 const hospitalName = (id?: string) => hospitals.value.find(item => item.id === id)?.name ?? '待确认医院'
 const overdueCount = computed(() => tasks.value.filter(t => t.overdue).length)
-// 超期的排最前，其后按“需要处理”的紧急度，再按截止时间从早到晚。
-const sortedTasks = computed(() => [...tasks.value].sort((a, b) =>
-  Number(b.overdue) - Number(a.overdue)
-  || (ACTION_RANK[a.status] ?? 3) - (ACTION_RANK[b.status] ?? 3)
-  || a.due_at.localeCompare(b.due_at)))
+const sortedTasks = computed(() => sortTasks(tasks.value))
 const todoCount = computed(() => tasks.value.filter(t => t.status !== 'pending_review').length)
 const reviewCount = computed(() => tasks.value.filter(t => t.status === 'pending_review').length)
 const visibleTasks = computed(() => filter.value === 'all' ? sortedTasks.value
@@ -68,10 +64,17 @@ async function copyNo(num: string) {
   if (await copyText(num)) showToast('已复制任务编号')
 }
 
-// 提交成功后给出明确反馈并回到列表。
-function onSubmitted() {
+// 提交成功后给出明确反馈，回到列表并高亮刚提交的任务。
+async function onSubmitted() {
+  const submitted = current.value?.id
   showToast({ type: 'success', message: '报告已提交，等待保险公司审核' })
-  void refresh()
+  await refresh()
+  if (!submitted) return
+  highlightId.value = submitted
+  window.clearTimeout(highlightTimer)
+  highlightTimer = window.setTimeout(() => { highlightId.value = '' }, 3200)
+  await nextTick()
+  document.querySelector('.mobile-task-card--highlight')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
 }
 
 onMounted(refresh)
@@ -176,6 +179,7 @@ onMounted(refresh)
           :key="task.id"
           type="button"
           class="mobile-task-card"
+          :class="{ 'mobile-task-card--highlight': task.id === highlightId }"
           @click="openDetail(task.id)"
         >
           <div class="mobile-task-top">
@@ -208,6 +212,15 @@ onMounted(refresh)
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 14px 16px; border-radius: 12px; margin-bottom: 12px;
   background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-sm);
+}
+.mobile-task-card--highlight {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+  animation: card-flash 3s ease-out;
+}
+@keyframes card-flash {
+  0% { background: var(--primary-soft); }
+  100% { background: var(--surface); }
 }
 .mobile-detail-hero {
   padding: 14px; border-radius: 10px;

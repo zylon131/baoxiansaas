@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElButton, ElDialog, ElInput, ElMessage, ElMessageBox, ElTag } from 'element-plus'
 import { api, download, message } from '../../shared/api'
 import { formatDateTime, shortTaskNumber, type Task } from '../../shared/work'
 
-const props = defineProps<{ task: Task, canReview: boolean }>()
-const emit = defineEmits<{ changed: [] }>()
+const props = defineProps<{ task: Task, canReview: boolean, review?: boolean }>()
+const emit = defineEmits<{ changed: [], studio: [open: boolean] }>()
 
 type Result = 'all' | 'partial' | 'unavailable'
 type Decision = 'approve' | 'reject' | 'close_unavailable'
@@ -28,6 +28,7 @@ const error = ref('')
 const studioOpen = ref(false)
 const preview = ref<Attachment>()
 const page = ref(1)
+const jumpPage = ref('')
 const zoom = ref(100)
 const rotate = ref(0)
 const previewFailed = ref(false)
@@ -128,6 +129,26 @@ function changePage(next: number) {
   previewFailed.value = false
   page.value = next
 }
+
+// 页数多时直接输入页码跳转，不用逐页翻；超出范围的输入不跳，输入框一律清空。
+function goToPage() {
+  const target = Number(jumpPage.value)
+  if (Number.isInteger(target) && target >= 1 && target <= pageCount.value) changePage(target)
+  jumpPage.value = ''
+}
+
+// 回车跳页后把焦点还给预览区，方向键可以继续翻页。
+function jumpOnEnter() {
+  goToPage()
+  canvas.value?.focus({ preventScroll: true })
+}
+
+// 地址栏带 review 时直接进入审核台；返回键撤掉 review 时关闭审核台，抽屉保留。
+watch(() => props.review, value => {
+  if (value && !studioOpen.value) openStudio()
+  else if (!value && studioOpen.value) studioOpen.value = false
+}, { immediate: true })
+watch(studioOpen, open => emit('studio', open))
 
 // 预览区随全屏弹窗创建和销毁，尺寸监听必须在元素出现时挂上，否则“适合宽度”拿不到宽度。
 function attachCanvas(el: unknown) {
@@ -329,6 +350,10 @@ onBeforeUnmount(() => observer?.disconnect())
               <button type="button" class="viewer-btn" :disabled="page <= 1" @click="changePage(page - 1)">上一页</button>
               <span class="tabular viewer-page-indicator">{{ page }} / {{ pageCount }} 页</span>
               <button type="button" class="viewer-btn" :disabled="page >= pageCount" @click="changePage(page + 1)">下一页</button>
+              <label v-if="pageCount > 1" class="viewer-jump">跳至
+                <input v-model="jumpPage" type="number" inputmode="numeric" min="1" :max="pageCount" aria-label="跳转到指定页" @keydown.enter.prevent="jumpOnEnter" @blur="goToPage">
+                页
+              </label>
               <span style="opacity: 0.3; padding: 0 2px;">|</span>
               <button type="button" class="viewer-btn" :disabled="zoom <= 60" @click="zoom -= 20">缩小</button>
               <span class="tabular viewer-page-indicator">{{ zoom }}%</span>
@@ -498,6 +523,13 @@ onBeforeUnmount(() => observer?.disconnect())
   border-top: 1px solid var(--border); border-radius: 0 0 var(--radius-lg) var(--radius-lg); background: var(--surface);
 }
 .viewer-page-indicator { font-size: 12px; padding: 0 4px; color: #e2e8f0; min-width: 44px; text-align: center; }
+.viewer-jump { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #cbd5e1; white-space: nowrap; }
+.viewer-jump input {
+  width: 54px; padding: 3px 6px; border-radius: 6px; text-align: center; font-size: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.08); color: #f8fafc;
+}
+.viewer-jump input::-webkit-outer-spin-button, .viewer-jump input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.viewer-jump input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 .viewer-files { padding: 8px 14px; background: #1e293b; display: flex; gap: 6px; flex-wrap: wrap; }
 .viewer-btn--active { background: var(--primary); border-color: var(--primary); }
 .viewer-btn--accent { border-color: #60a5fa; color: #bfdbfe; }

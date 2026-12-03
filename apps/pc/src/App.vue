@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   ElButton, ElCheckbox, ElCheckboxGroup, ElConfigProvider, ElDialog, ElEmpty,
   ElForm, ElFormItem, ElInput, ElMessage, ElMessageBox, ElOption, ElPagination, ElSelect,
@@ -8,69 +8,24 @@ import {
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import Login from '../../shared/Login.vue'
 import WorkWorkspace from './WorkWorkspace.vue'
-import FeeWorkspace from './FeeWorkspace.vue'
-import PriceWorkspace from './PriceWorkspace.vue'
-import { api, apiPage, ApiError, kindLabels, message, roleLabels, SESSION_EXPIRED, type Actor, type Kind, type Role } from '../../shared/api'
+import { api, apiPage, ApiError, download, kindLabels, message, roleLabels, SESSION_EXPIRED, type Actor, type Kind, type Role } from '../../shared/api'
+import { beijingDate } from '../../shared/fees'
 import { copyText, formatDateTime, shortTaskNumber } from '../../shared/work'
+import { formatHash, pageLabels, parseHash, type Page, type WorkArea } from './routing'
+
+// 费用页与价格页带日期、表格等重组件，进入时再加载，缩小首屏包体。
+const FeeWorkspace = defineAsyncComponent(() => import('./FeeWorkspace.vue'))
+const PriceWorkspace = defineAsyncComponent(() => import('./PriceWorkspace.vue'))
 
 type Org = { id: string, name: string, kind: Kind, active: boolean }
 type User = Actor & { active: boolean }
 type Partnership = { id: string, insurer_id: string, investigator_id: string, active: boolean }
-type Audit = { id: string, action: string, result: string, resource_id: string, request_id: string, occurred_at: string }
-type Page = 'work' | 'fees' | 'prices' | 'organizations' | 'partnerships' | 'users' | 'audit'
-
-const pageLabels: Record<Page, string> = {
-  work: '案件与任务',
-  fees: '费用汇总与对账',
-  prices: '标准价格矩阵',
-  organizations: '合作机构',
-  partnerships: '合作关系',
-  users: '账号与权限',
-  audit: '安全操作审计',
+type Audit = {
+  id: string, actor_id: string, actor_login: string | null, organization_id: string, organization_name: string | null,
+  resource_id: string, resource_label: string | null, action: string, result: string, request_id: string,
+  details: Record<string, unknown>, occurred_at: string, source_ip: string | null, user_agent: string | null,
 }
-
-const actionLabels: Record<string, string> = {
-  'organization.create': '创建机构',
-  'organization.update': '更新机构信息',
-  'organization.status': '变更机构状态',
-  'user.create': '创建账号',
-  'user.status': '变更账号状态',
-  'user.roles': '变更账号角色',
-  'user.bootstrap': '初始化管理员',
-  'user.mfa.enroll': '登记验证器',
-  'partnership.create': '建立合作关系',
-  'partnership.status': '变更合作状态',
-  'hospital.create': '新增医院',
-  'hospital.update': '更新医院信息',
-  'investigator.coverage': '维护调查员医院覆盖',
-  'case.create': '新建案件',
-  'case.update': '编辑案件',
-  'injury.create': '录入伤员信息',
-  'injury.update': '更新伤员信息',
-  'injury.read': '查看伤员敏感详情',
-  'injury.list': '查看案件伤员列表',
-  'task.create': '新建任务草稿',
-  'task.edit': '编辑任务草稿',
-  'task.publish': '发布调查任务',
-  'task.assign': '派发调查员',
-  'task.reassign': '转派调查员',
-  'task.cancel': '取消调查任务',
-  'task.read_sensitive': '读取任务敏感字段',
-  'task.submit': '提交调查报告',
-  'task.resume': '驳回后继续调查',
-  'task.approve': '审核认可并计费',
-  'task.reject': '审核驳回重查',
-  'task.close_unavailable': '确认无法取得并结束',
-  'report.read': '读取调查报告详情',
-  'billing.organization_price': '设置机构标准价格',
-  'billing.investigator_rate': '设置调查员标准报酬',
-  'billing.adjust_reward': '特殊调整派单报酬',
-  'billing.export': '导出费用对账报表',
-  'file.preview': '在线预览附件',
-  'file.download': '下载报告原件',
-  'file.change_download_grant': '变更原件下载授权',
-  'file.change_preview_grant': '变更主管查看报告授权',
-}
+type AuditActor = { id: string, login: string, organization: string }
 
 const allowedRoles: Record<Kind, Role[]> = {
   platform: ['finance', 'security_auditor'],
@@ -83,8 +38,9 @@ const starting = ref(true)
 const busy = ref(false)
 const error = ref('')
 const PAGE_SIZE = 100
-type WorkArea = 'tasks' | 'cases' | 'hospitals' | 'coverage'
-const WORK_AREAS: readonly string[] = ['tasks', 'cases', 'hospitals', 'coverage']
+// 地址栏里记录的任务与审核台状态：任务抽屉、审核台打开时写入，返回键依次关闭。
+const routeTask = ref('')
+const routeReview = ref(false)
 const page = ref<Page>('work')
 // 当前页面与工作台区域同步到地址栏 hash，刷新和前进后退都能回到原位置。
 const workArea = ref<WorkArea>('tasks')
@@ -98,8 +54,14 @@ const users = ref<User[]>([])
 const partnerships = ref<Partnership[]>([])
 const events = ref<Audit[]>([])
 const auditResultFilter = ref<'all' | 'success' | 'denied'>('all')
+const auditActionFilter = ref('')
+const auditActorFilter = ref('')
+const auditActions = ref<{ action: string, label: string }[]>([])
+const auditActors = ref<AuditActor[]>([])
 const auditPage = ref(1)
 const auditTotal = ref(0)
+const auditDetail = ref<Audit>()
+const auditDetailOpen = ref(false)
 
 const formDialogOpen = ref(false)
 const target = ref<User>()
@@ -148,10 +110,9 @@ const navGroups = computed<NavGroup[]>(() => {
 })
 const allowedPages = computed(() => new Set(navGroups.value.flatMap(group => group.items)))
 
-const filteredAuditEvents = computed(() => {
-  if (auditResultFilter.value === 'all') return events.value
-  return events.value.filter(e => e.result === auditResultFilter.value)
-})
+const auditLabels = computed<Record<string, string>>(() =>
+  Object.fromEntries(auditActions.value.map(item => [item.action, item.label])))
+const auditLabel = (action: string) => auditLabels.value[action] ?? action
 
 const newLabel = computed(() => {
   if (page.value === 'organizations' && isAdmin.value) return '+ 新建机构'
@@ -176,13 +137,25 @@ async function loadPage() {
   if (page.value === 'users') users.value = await api<User[]>('/api/identity/users')
   if (page.value === 'partnerships') partnerships.value = await api<Partnership[]>('/api/identity/partnerships')
   if (page.value === 'audit') {
-    const query = new URLSearchParams()
-    if (auditResultFilter.value !== 'all') query.set('result', auditResultFilter.value)
-    if (auditPage.value > 1) query.set('offset', String((auditPage.value - 1) * PAGE_SIZE))
-    const result = await apiPage<Audit>('/api/identity/audit?' + query)
+    if (!auditActions.value.length) {
+      const facets = await api<{ actions: { action: string, label: string }[], actors: AuditActor[] }>(
+        '/api/identity/audit/facets')
+      auditActions.value = facets.actions
+      auditActors.value = facets.actors
+    }
+    const result = await apiPage<Audit>('/api/identity/audit?' + auditQuery())
     events.value = result.items
     auditTotal.value = result.total
   }
+}
+
+function auditQuery() {
+  const query = new URLSearchParams()
+  if (auditResultFilter.value !== 'all') query.set('result', auditResultFilter.value)
+  if (auditActionFilter.value) query.set('action', auditActionFilter.value)
+  if (auditActorFilter.value) query.set('actor_id', auditActorFilter.value)
+  if (auditPage.value > 1) query.set('offset', String((auditPage.value - 1) * PAGE_SIZE))
+  return query
 }
 
 function handleError(err: unknown) {
@@ -196,13 +169,20 @@ function onSessionExpired() {
   if (actor.value) reauthOpen.value = true
 }
 
-function hashFor(next: Page, area: WorkArea = workArea.value) {
-  return '#/' + next + (next === 'work' && area !== 'tasks' ? '/' + area : '')
+function hashFor(next: Page, area: WorkArea = workArea.value, taskId = '', review = false) {
+  return formatHash(next, area, taskId, review)
 }
 
-function readHash() {
-  const [name = '', area = ''] = window.location.hash.replace(/^#\/?/, '').split('/')
-  return { page: Object.keys(pageLabels).includes(name) ? name as Page : undefined, area }
+// 任务抽屉与审核台打开时压入历史，返回键即可关闭；关闭时只替换当前地址，避免返回键把抽屉重新打开。
+function onTaskNavigate(id: string | undefined, review: boolean) {
+  // 切换功能页时工作台正在卸载，抽屉随之关闭，这时不能把新页面的地址改写回工作台。
+  if (page.value !== 'work') return
+  const previous = { id: routeTask.value, review: routeReview.value }
+  routeTask.value = id ?? ''
+  routeReview.value = review && !!id
+  const opening = (routeTask.value && routeTask.value !== previous.id) || (routeReview.value && !previous.review)
+  window.history[opening ? 'pushState' : 'replaceState'](
+    null, '', formatHash('work', workArea.value, routeTask.value, routeReview.value))
 }
 
 async function reloadPage() {
@@ -224,23 +204,33 @@ function show(next: Page) {
 }
 
 function pick(next: Page) {
+  routeTask.value = ''
+  routeReview.value = false
   if (next !== page.value) window.history.pushState(null, '', hashFor(next))
   show(next)
 }
 
 function onWorkAreaChange(area: WorkArea) {
   workArea.value = area
+  routeTask.value = ''
+  routeReview.value = false
   window.history.pushState(null, '', hashFor('work', area))
 }
 
+function applyRoute(target: ReturnType<typeof parseHash>) {
+  routeTask.value = target.page === 'work' ? target.taskId : ''
+  routeReview.value = target.page === 'work' && target.review
+}
+
 function onHistory() {
-  const target = readHash()
+  const target = parseHash(window.location.hash)
   if (!target.page) return
   if (!allowedPages.value.has(target.page)) {
     window.history.replaceState(null, '', hashFor(page.value))
     return
   }
-  const area: WorkArea = target.page === 'work' && WORK_AREAS.includes(target.area) ? target.area as WorkArea : 'tasks'
+  applyRoute(target)
+  const area: WorkArea = target.page === 'work' && target.area ? target.area : 'tasks'
   if (target.page !== page.value || area !== workArea.value) {
     workArea.value = area
     show(target.page)
@@ -251,6 +241,28 @@ function selectAuditResult(filter: typeof auditResultFilter.value) {
   auditResultFilter.value = filter
   auditPage.value = 1
   void reloadPage()
+}
+
+function selectAuditFilters() {
+  auditPage.value = 1
+  void reloadPage()
+}
+
+async function exportAudit() {
+  busy.value = true
+  try {
+    await download('/api/identity/audit/export?' + auditQuery().toString(), `安全审计-${beijingDate()}.csv`)
+    ElMessage.success('审计记录已导出，本次导出已记入审计。')
+  } catch (err) {
+    handleError(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+function openAuditDetail(row: Audit) {
+  auditDetail.value = row
+  auditDetailOpen.value = true
 }
 
 function reauthenticated(session: Actor) {
@@ -278,11 +290,12 @@ async function signedIn(session: Actor) {
         : r.includes('security_auditor')
           ? 'audit'
           : 'users'
-  const saved = readHash()
+  const saved = parseHash(window.location.hash)
   const next = saved.page && allowedPages.value.has(saved.page) ? saved.page : defaultPage
-  const area: WorkArea = next === 'work' && WORK_AREAS.includes(saved.area ?? '') ? saved.area as WorkArea : 'tasks'
+  const area: WorkArea = next === 'work' && saved.area ? saved.area : 'tasks'
   workArea.value = area
-  window.history.replaceState(null, '', hashFor(next, area))
+  applyRoute(next === 'work' ? saved : { page: next, area: '', taskId: '', review: false })
+  window.history.replaceState(null, '', hashFor(next, area, routeTask.value, routeReview.value))
   show(next)
 }
 
@@ -520,8 +533,11 @@ onBeforeUnmount(() => {
           :key="sessionEpoch"
           :actor="actor"
           :area="workArea"
+          :task-id="routeTask"
+          :review="routeReview"
           @pending-count="pendingWorkCount = $event"
           @update:area="onWorkAreaChange"
+          @navigate="onTaskNavigate"
         />
         <PriceWorkspace v-else-if="page === 'prices'" :key="sessionEpoch" />
         <FeeWorkspace v-else-if="page === 'fees'" :key="sessionEpoch" :actor="actor" />
@@ -546,8 +562,15 @@ onBeforeUnmount(() => {
                 <button type="button" class="quick-chip" :class="{ 'quick-chip--active': auditResultFilter === 'success' }" @click="selectAuditResult('success')">正常完成</button>
                 <button type="button" class="quick-chip" :class="{ 'quick-chip--active': auditResultFilter === 'denied' }" @click="selectAuditResult('denied')">越权拒绝拦截</button>
               </div>
+              <ElSelect v-model="auditActionFilter" placeholder="全部动作" clearable filterable style="width: 190px;" @change="selectAuditFilters">
+                <ElOption v-for="item in auditActions" :key="item.action" :label="item.label" :value="item.action" />
+              </ElSelect>
+              <ElSelect v-model="auditActorFilter" placeholder="全部操作者" clearable filterable style="width: 210px;" @change="selectAuditFilters">
+                <ElOption v-for="item in auditActors" :key="item.id" :label="`${item.login}（${item.organization}）`" :value="item.id" />
+              </ElSelect>
               <div class="filter-bar__spacer" />
-              <ElButton size="small" :loading="busy" @click="pick('audit')">刷新审计</ElButton>
+              <ElButton size="small" :loading="busy" :disabled="!auditTotal" @click="exportAudit">导出 CSV</ElButton>
+              <ElButton size="small" :loading="busy" @click="reloadPage">刷新审计</ElButton>
             </div>
 
             <!-- Organizations Table -->
@@ -648,27 +671,43 @@ onBeforeUnmount(() => {
 
             <!-- Audit Log Table -->
             <template v-else>
-              <ElTable v-if="filteredAuditEvents.length" :data="filteredAuditEvents" v-loading="busy" stripe>
-                <ElTableColumn label="发生时间（北京时间）" width="165">
+              <!-- 点击任意一行查看完整详情 -->
+              <ElTable v-if="events.length" :data="events" v-loading="busy" stripe class="audit-table" @row-click="openAuditDetail">
+                <ElTableColumn label="发生时间（北京时间）" width="150">
                   <template #default="{ row }"><span class="tabular text-secondary">{{ formatDateTime(row.occurred_at) }}</span></template>
                 </ElTableColumn>
-                <ElTableColumn label="审计动作" min-width="200">
-                  <template #default="{ row }"><strong>{{ actionLabels[row.action] ?? row.action }}</strong></template>
+                <ElTableColumn label="操作者" min-width="170">
+                  <template #default="{ row }">
+                    <strong>{{ row.actor_login || '已删除账号' }}</strong>
+                    <div class="cell-sub">{{ row.organization_name || '—' }}</div>
+                  </template>
                 </ElTableColumn>
-                <ElTableColumn label="执行结果" width="120">
+                <ElTableColumn label="审计动作" min-width="170">
+                  <template #default="{ row }">
+                    <strong>{{ auditLabel(row.action) }}</strong>
+                    <div class="cell-sub mono">{{ row.action }}</div>
+                  </template>
+                </ElTableColumn>
+                <ElTableColumn label="操作对象" min-width="160" show-overflow-tooltip>
+                  <template #default="{ row }">{{ row.resource_label || '—' }}</template>
+                </ElTableColumn>
+                <ElTableColumn label="执行结果" width="100">
                   <template #default="{ row }">
                     <span class="status-pill" :data-status="row.result === 'success' ? 'completed' : 'rework'">
                       {{ row.result === 'success' ? '已执行' : '拒绝拦截' }}
                     </span>
                   </template>
                 </ElTableColumn>
-                <ElTableColumn label="请求追踪 ID" width="210">
+                <ElTableColumn label="来源 IP" width="130" class-name="cell-nowrap">
+                  <template #default="{ row }"><span class="tabular text-secondary">{{ row.source_ip || '—' }}</span></template>
+                </ElTableColumn>
+                <ElTableColumn label="请求追踪 ID" width="140">
                   <template #default="{ row }">
                     <div class="task-id-cell">
                       <ElTooltip :content="row.request_id" placement="top">
                         <span class="task-id-code">{{ shortTaskNumber(row.request_id) }}</span>
                       </ElTooltip>
-                      <button type="button" class="copy-icon-btn" title="复制请求 ID" @click="copyRequestId(row.request_id)">
+                      <button type="button" class="copy-icon-btn" title="复制请求 ID" @click.stop="copyRequestId(row.request_id)">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
                       </button>
                     </div>
@@ -684,6 +723,22 @@ onBeforeUnmount(() => {
                 layout="total, prev, pager, next"
                 @current-change="reloadPage"
               />
+              <ElDialog v-model="auditDetailOpen" title="审计记录详情" width="600px">
+                <dl v-if="auditDetail" class="audit-detail">
+                  <dt>发生时间</dt><dd>{{ formatDateTime(auditDetail.occurred_at) }}（北京时间）</dd>
+                  <dt>操作者</dt><dd>{{ auditDetail.actor_login || '已删除账号' }} · {{ auditDetail.organization_name || '—' }}</dd>
+                  <dt>审计动作</dt><dd>{{ auditLabel(auditDetail.action) }} <span class="mono muted">({{ auditDetail.action }})</span></dd>
+                  <dt>操作对象</dt><dd class="mono">{{ auditDetail.resource_label || auditDetail.resource_id }}</dd>
+                  <dt>执行结果</dt><dd>{{ auditDetail.result === 'success' ? '已执行' : '拒绝拦截' }}</dd>
+                  <dt>来源 IP</dt><dd class="mono">{{ auditDetail.source_ip || '未记录' }}</dd>
+                  <dt>浏览器与设备</dt><dd class="mono">{{ auditDetail.user_agent || '未记录' }}</dd>
+                  <dt>请求追踪 ID</dt><dd class="mono">{{ auditDetail.request_id }}</dd>
+                  <dt>详情</dt><dd><pre class="audit-detail__json">{{ JSON.stringify(auditDetail.details, null, 2) }}</pre></dd>
+                </dl>
+                <template #footer>
+                  <ElButton type="primary" @click="auditDetailOpen = false">关闭</ElButton>
+                </template>
+              </ElDialog>
             </template>
           </section>
 
@@ -780,4 +835,10 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .form-hint { width: 100%; margin: 0; font-size: 12px; line-height: 18px; color: var(--ink-muted); }
+.cell-sub { font-size: 12px; line-height: 18px; color: var(--ink-muted); }
+.audit-table :deep(.el-table__row) { cursor: pointer; }
+.audit-detail { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px 14px; margin: 0; font-size: 13px; }
+.audit-detail dt { color: var(--ink-muted); }
+.audit-detail dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.audit-detail__json { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--surface-tint); font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
 </style>

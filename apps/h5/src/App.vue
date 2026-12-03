@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { defineAsyncComponent, onMounted, ref } from 'vue'
 import { Button as VanButton, Tabbar as VanTabbar, TabbarItem as VanTabbarItem, showConfirmDialog, showToast } from 'vant'
 import Login from '../../shared/Login.vue'
 import MyTasks from './MyTasks.vue'
-import FeeWorkspace from './FeeWorkspace.vue'
 import { api, ApiError, message, type Actor } from '../../shared/api'
+
+// 费用页带日历等重组件，切到该页时再加载，缩小首屏包体。
+const FeeWorkspace = defineAsyncComponent(() => import('./FeeWorkspace.vue'))
 
 const actor = ref<Actor>()
 const orgName = ref('')
