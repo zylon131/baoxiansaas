@@ -38,10 +38,11 @@ docker compose run --rm -e AUTH_BOOTSTRAP_PASSWORD -e AUTH_ENROLLMENT_SEED -e AU
 ```sh
 npm ci
 npm run check
+npm test
 npm run build
 cd backend
 python -m compileall -q app migrations
 python -m pytest -q
 ```
 
-后端集成测试需要独立的新 PostgreSQL 数据库。设置 `DATABASE_URL`、`MIGRATION_DATABASE_URL`、`APP_ORIGIN` 和 `AUTH_ENCRYPTION_KEY`，数据库名须以 `_test` 结尾，先用独立迁移角色执行 `python -m alembic upgrade head`。当前测试证据与试点门禁见 [W5 集成验收](docs/testing/W5-acceptance.md)。
+`npm test` 运行前端单元测试（Vitest），覆盖地址解析、步骤条、任务排序、费用快捷区间、分页响应头与会话失效事件。后端集成测试需要独立的新 PostgreSQL 数据库。设置 `DATABASE_URL`、`MIGRATION_DATABASE_URL`、`APP_ORIGIN` 和 `AUTH_ENCRYPTION_KEY`，数据库名须以 `_test` 结尾，先用独立迁移角色执行 `python -m alembic upgrade head`。当前测试证据与试点门禁见 [W5 集成验收](docs/testing/W5-acceptance.md)。

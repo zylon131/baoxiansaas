@@ -21,7 +21,9 @@
 5. `compose.demo.two-sides.yaml`
 6. `compose.demo.executive-ui.yaml`
 
-最后三份是对应发布生成的 ECS 镜像覆盖文件。第六份每次发布原地改写（旧文件归档在 `releases/<版本>/`），当前由它指定审计修复版 `f9a492a9d4ce` 的 `api` 与 `gateway`；`seed` 服务的镜像引用随覆盖文件更新，但已执行完退出的 `seed` 容器未重建，既有虚构数据与账号状态保持不变。回退到上一版 `24054ba79371` 时，把 `releases/f9a492a9d4ce/compose.demo.executive-ui.before.yaml` 恢复为第六份配置，再以前六份重建 `api` 与 `gateway`。
+最后三份是对应发布生成的 ECS 镜像覆盖文件。第六份每次发布原地改写（旧文件归档在 `releases/<版本>/`），当前由它指定审计修复第二轮版 `1d0cf976e1d0` 的 `gateway`、`api`、`seed` 与 `migrate`；已执行完退出的 `seed`、`migrate` 容器未重建，既有虚构数据与账号状态保持不变。本轮首次带数据库迁移：库已升到 `0008_current_reward`，迁移前的库备份在 `releases/1d0cf976e1d0/db-before.sql`。
+
+回退到上一版 `f9a492a9d4ce` 时，把 `releases/1d0cf976e1d0/compose.demo.executive-ui.before.yaml` 恢复为第六份配置，再以前六份重建 `api` 与 `gateway`；库不需要回退，`0007`、`0008` 只新增可空列与函数，旧代码不读取它们。
 
 ## 回退与收尾
 

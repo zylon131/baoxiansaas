@@ -2,9 +2,21 @@
 
 这里按版本记录实际执行的测试。当前操作见 [两侧体验指南](MVP-USER-TEST.md)，真实数据试点的待验项见 [W5 集成验收](W5-acceptance.md)。
 
-## 当前版本 · 审计修复发布 · 2026-12-03
+## 当前版本 · 审计修复第二轮（首次带数据库迁移）· 2026-12-03
 
-- 版本 `f9a492a9d4ce`（分支 `audit-fixes-20261203`，未合并 `main`、未推送；`60ab5f6` 后端、`f9a492a` 前端）。本机便携 PostgreSQL 独立测试库 `pytest` 17 passed，PC/H5 类型检查、构建及 Python 编译通过；按模拟接口走查 PC 15 节、H5 6 节全部通过（1440×900、1366×768、390×844），截图与日志在本机 `.local/fix-20261203/`。逐项修复状态见 [交付审计报告](../audit/2026-12-03-交付审计.md)“处理结果”。
+- 版本 `1d0cf976e1d0`（`main`，由 `audit-fixes-20261203` 快进合并；`af8b840` 后端、`1d0cf97` 前端；未推送）。本机便携 PostgreSQL 独立测试库 `pytest` 22 passed，迁移 `0007`、`0008` 做过降级再升级的往返验证；前端 `npm test` 13 passed，PC/H5 类型检查、构建通过。模拟接口加上与网关相同的内容安全策略后走查：第二轮 PC 19 节、H5 3 节，第一轮回归 PC 17 节、H5 6 节，全部通过，无脚本错误、无安全策略违规；截图与日志在本机 `.local/fix-20261203/`。逐项状态见 [交付审计报告](../audit/2026-12-03-交付审计.md)“处理结果”，方案与遗留事项见 [修复实施方案第 8 节](../proposals/AUDIT-FIX-PLAN.md)。
+- 发布前只读预检：ECS 运行 `f9a492a9d4ce`，库版本 `0006_report_grants`，可用内存 608 MiB、磁盘余 23 GB；`migrate`、`seed`、`parser` 仍用基础镜像；网关配置打在镜像内（容器监听 8443），只挂载证书与演示样本目录。
+- 备份：迁移前用 `pg_dump` 把测试库导出到 `releases/1d0cf976e1d0/db-before.sql`（3546 行、28 张表，仅宿主机可读，未下载）。
+- 发布包 `audit-fixes-1d0cf976e1d0.tar.gz`（630830 字节，SHA-256 `1637af55f50013e3b49df7a58cde84668f583dc8935cc1e4c4f41a2f9db76303`）校验后上传。`api` 镜像在原有两层之上补入 `backend/migrations`；镜像内 `compileall` 与导入检查、`nginx -t` 通过。原第六份覆盖文件归档为 `releases/1d0cf976e1d0/compose.demo.executive-ui.before.yaml` 后原地改写，新文件把 `gateway`、`api`、`seed`、`migrate` 都指向新镜像。
+- 迁移：一次性 `migrate` 容器执行 `alembic upgrade head`，库版本 `0006_report_grants` → `0008_current_reward`（经 `0007_audit_source`）；新增 `identity.audit_events.source_ip`、`user_agent` 两列和函数 `identity.audit_overview`、`identity.audit_facets`、`auth.clear_attempts`、`billing.current_reward`。随后只重建 `api` 与 `gateway`，`database`、`parser`、数据卷与既有账号未动。
+- 发布后两个容器 `BUILD_SHA` 均为 `1d0cf976e1d0` 且健康；ECS 侧健康接口、PC、H5 与 11 个脚本和样式资源（含按需分包 `FeeWorkspace-*`、`PriceWorkspace-*`、`date-picker-*`）返回 200；库版本为 `0008_current_reward`；`host-before.tsv` 与 `releases/1d0cf976e1d0/host-after.tsv` 逐行一致，`wenxue` 与 `shiguang-archived-20261127` 未受影响；发布后可用内存 606 MiB。
+- 本机经公网 HTTPS（测试 CA 校验证书链与主机名）只读冒烟：PC/H5 首页引用的产物与本地构建一致，5 个按需分包返回 200；匿名访问统计接口返回 401；保险公司账号统计 total 7、in_progress 1、completed 6，各 `view` 的 `X-Total-Count` 与统计一致，机构与合作关系接口可读，连续 3 次登录成功；`demo-admin` 访问审计分面与导出均返回 403。测试环境没有安全审计角色的演示账号，审计总览与导出未能在 ECS 复核（本机 pytest 与走查已覆盖）。
+- 全链路冒烟：保险公司建案发单 → 主管自领 → 管理员读取当前报酬 2100 并调整为 2600（保险公司读取 403，无执行人任务 409）→ 上传两页样本 → 提交 → 驳回并填写原因 → 调查侧读到原因 → 继续调查后草稿带入上一版说明 → 沿用附件提交第 2 版 → 水印预览 → 认可完成 → 平台财务口径 120 / 70 / 50 元。第一次运行在派单后中断：管理员的验证器口令与只读冒烟落在同一个 30 秒窗口内，被一次性口令保护拒绝；等待后重跑通过。本轮在测试环境留下两条 `SYNTH-AUDIT-*` 虚构案件，其中一条停留在“调查中”。
+- 回退方式：把 `releases/1d0cf976e1d0/compose.demo.executive-ui.before.yaml` 恢复为 `compose.demo.executive-ui.yaml`，以前六份配置 `up -d --no-deps --no-build --pull never --wait api gateway`。数据库保持 `0008`——迁移只新增可空列与函数，旧代码不读取它们，不需要回退库。
+
+## 历史验证 · 审计修复第一轮 · 2026-12-03
+
+- 版本 `f9a492a9d4ce`（分支 `audit-fixes-20261203`，当时未合并 `main`、未推送，第二轮已合并；`60ab5f6` 后端、`f9a492a` 前端）。本机便携 PostgreSQL 独立测试库 `pytest` 17 passed，PC/H5 类型检查、构建及 Python 编译通过；按模拟接口走查 PC 15 节、H5 6 节全部通过（1440×900、1366×768、390×844），截图与日志在本机 `.local/fix-20261203/`。逐项修复状态见 [交付审计报告](../audit/2026-12-03-交付审计.md)“处理结果”。
 - 发布前只读预检：ECS 实际运行 `24054ba79371`，可用内存 587 MiB、磁盘余 23 GB；上一节漏记了这次发布，下方已补记。
 - 发布包 `audit-fixes-f9a492a9d4ce.tar.gz`（606901 字节，SHA-256 `0eaafc724d03d56c5b3c8a0d99b3c501805971fbee068cbbb3da617018895f48`）校验后上传至 ECS `/opt/insurance-mvp-acceptance`。按既有做法离线增量构建 `api` 与 `gateway`（`nginx -t` 通过），原第六份覆盖文件归档为 `releases/f9a492a9d4ce/compose.demo.executive-ui.before.yaml` 后原地改写，仅重建这两个容器；无数据库迁移，`database`、`parser`、数据卷与既有账号未动。
 - 发布后两个容器 `BUILD_SHA` 均为 `f9a492a9d4ce` 且健康；ECS 侧健康接口、PC、H5 及静态资源 `index-D1WynJLk.js` / `index-CHCGLPqS.css` / `index-L7VBlea1.js` / `index-DJGPqUT3.css` 返回 200；`host-before.tsv` 与 `releases/f9a492a9d4ce/host-after.tsv` 逐行一致，`wenxue` 与 `shiguang-archived-20261127` 未受影响；发布后可用内存 614 MiB。
