@@ -3,6 +3,7 @@ import { defineAsyncComponent, onMounted, ref } from 'vue'
 import { Button as VanButton, Tabbar as VanTabbar, TabbarItem as VanTabbarItem, showConfirmDialog, showToast } from 'vant'
 import Login from '../../shared/Login.vue'
 import MyTasks from './MyTasks.vue'
+import ScreenWatermark from '../../shared/ScreenWatermark.vue'
 import { api, ApiError, message, type Actor } from '../../shared/api'
 
 // 费用页带日历等重组件，切到该页时再加载，缩小首屏包体。
@@ -137,4 +138,6 @@ onMounted(load)
       </VanTabbarItem>
     </VanTabbar>
   </div>
+  <!-- 登录后全屏水印：覆盖列表与弹层，不拦截点击。 -->
+  <ScreenWatermark v-if="actor" :login="actor.login" mobile />
 </template>

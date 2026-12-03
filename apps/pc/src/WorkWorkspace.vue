@@ -47,7 +47,7 @@ type KpiStats = {
   rework: number, completed: number, active: number, overdue: number,
 }
 type CaseItem = { id: string, case_number: string, accident_date?: string | null, injured_count?: number, task_count?: number }
-type Injury = { id: string, hospital_id: string, masked_name?: string | null, name?: string, phone?: string, notes?: string }
+type Injury = { id: string, hospital_id: string, name: string, phone?: string, notes?: string }
 type Member = { id: string, login: string, hospital_ids: string[], covers_hospital: boolean, rated_types?: TaskType[] }
 
 const PAGE_SIZE = 100
@@ -1267,7 +1267,7 @@ onBeforeUnmount(() => stopAutoUpdate?.())
           <div class="card-head">
             <div>
               <h3>关联伤员列表（{{ injuries.length }} 人）</h3>
-              <span class="card-head__meta">伤员信息加密存储，列表仅显示脱敏姓名</span>
+              <span class="card-head__meta">伤员信息加密存储，页面带账号水印</span>
             </div>
             <ElButton type="primary" size="small" @click="openInjuryModal()">+ 新增伤员</ElButton>
           </div>
@@ -1282,7 +1282,7 @@ onBeforeUnmount(() => stopAutoUpdate?.())
                 <div>
                   <div style="display: flex; align-items: center; gap: 8px;">
                     <strong style="font-size: 14px; color: var(--ink);">
-                      {{ item.masked_name ? `${item.masked_name}（伤员 #${idx + 1}）` : `伤员 #${idx + 1}` }}
+                      {{ item.name }}（伤员 #{{ idx + 1 }}）
                     </strong>
                     <ElTag size="small" effect="light">{{ hospitalName(item.hospital_id) }}</ElTag>
                   </div>
@@ -1363,7 +1363,7 @@ onBeforeUnmount(() => stopAutoUpdate?.())
               <ElOption
                 v-for="(item, idx) in injuries"
                 :key="item.id"
-                :label="`${item.masked_name || `伤员 #${idx + 1}`} · ${hospitalName(item.hospital_id)}`"
+                :label="`${item.name} · ${hospitalName(item.hospital_id)}`"
                 :value="item.id"
               />
             </ElSelect>

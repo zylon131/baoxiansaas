@@ -157,15 +157,6 @@ def escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def mask_person_name(name: str) -> str:
-    text = name.strip()
-    if len(text) <= 1:
-        return text
-    if len(text) == 2:
-        return text[0] + "*"
-    return text[0] + "*" * min(len(text) - 2, 3) + text[-1]
-
-
 @router.get("/cases")
 def cases(transaction: ActorTransaction, response: Response, number: str | None = None,
           offset: int = Query(0, ge=0)):
@@ -235,22 +226,15 @@ def injured(case_id: UUID, request: Request, transaction: ActorTransaction):
     owned_case(db, case_id)
     rows = many(db, """SELECT id, insurer_id, hospital_id, created_at, sealed_fields FROM work.injured
                        WHERE case_id = :id ORDER BY created_at, id LIMIT 100""", id=case_id)
-    crypto = request.app.state.fields
-    opened = False
+    crypto = fields(request)
     result = []
     for row in rows:
         insurer_id = row.pop("insurer_id")
         sealed = row.pop("sealed_fields")
-        masked = None
-        if crypto is not None and isinstance(sealed, dict) and sealed.get("fields"):
-            try:
-                private = crypto.open(insurer_id, row["id"], "injury", sealed, ("name",))
-                masked = mask_person_name(private["name"])
-                opened = True
-            except CryptographyUnavailable:
-                masked = None
-        result.append({**row, "masked_name": masked})
-    if opened:
+        # 伤员全名，不脱敏（龙哥 2026-12-03 决定）；读不出时按敏感数据不可用处理，不返回去掉姓名的半截数据。
+        row["name"] = crypto.open(insurer_id, row["id"], "injury", sealed, ("name",))["name"]
+        result.append(row)
+    if result:
         audit(db, actor, request, "injury.list", case_id, details={"count": len(result)})
     return result
 

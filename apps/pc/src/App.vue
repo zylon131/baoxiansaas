@@ -7,6 +7,7 @@ import {
 } from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import Login from '../../shared/Login.vue'
+import ScreenWatermark from '../../shared/ScreenWatermark.vue'
 import WorkWorkspace from './WorkWorkspace.vue'
 import { api, apiPage, ApiError, download, kindLabels, message, roleLabels, SESSION_EXPIRED, type Actor, type Kind, type Role } from '../../shared/api'
 import { beijingDate } from '../../shared/fees'
@@ -835,6 +836,8 @@ onBeforeUnmount(() => {
         </ElDialog>
       </main>
     </div>
+    <!-- 登录后全屏水印：覆盖列表、抽屉与弹窗，不拦截点击。 -->
+    <ScreenWatermark v-if="actor" :login="actor.login" />
   </ElConfigProvider>
 </template>
 
