@@ -79,7 +79,7 @@ def get_draft(task_id: UUID, request: Request, transaction: ActorTransaction):
         data["outcome"] = draft["outcome"]
         data.update(fields(request).open(task["insurer_id"], task_id, "report-draft-" + str(actor["id"]),
                                          draft["sealed_fields"], ("description",)))
-        audit(db, actor, request.state.request_id, "report.draft_read", task_id)
+        audit(db, actor, request, "report.draft_read", task_id)
     return {**data, "files_enabled": request.app.state.file_storage is not None,
             "attachments": get_files(db, actor, task_id),
             "sample_url": getattr(request.app.state, "demo_sample_url", None)}
@@ -97,7 +97,7 @@ def save_draft(task_id: UUID, payload: DraftForm, request: Request, transaction:
                    SET outcome = EXCLUDED.outcome, sealed_fields = EXCLUDED.sealed_fields""",
             task=task_id, org=task["insurer_id"], actor=actor["id"], outcome=payload.outcome,
             envelope=json.dumps(envelope))
-    audit(db, actor, request.state.request_id, "report.draft_save", task_id)
+    audit(db, actor, request, "report.draft_save", task_id)
 
 
 def get_files(db, actor, task_id):
@@ -147,7 +147,7 @@ def reserve(task_id, file_id, data, request, service):
                 task=task_id, actor=actor["id"], envelope=json.dumps(envelope), **row)
         if not execute(db, "SELECT reports.stage_file(:id)", id=file_id).scalar_one():
             raise FileUnavailable()
-        audit(db, actor, request.state.request_id, "file.stage", file_id)
+        audit(db, actor, request, "file.stage", file_id)
     return row, key
 
 
@@ -158,7 +158,7 @@ def upload(task_id, file_id, data, request, service):
         draft_task(db, actor, task_id, lock=True)
         if execute(db, "SELECT reports.queue_file(:id)", id=file_id).scalar_one():
             service.write(row, key if key is not None else service.key(row), "original", data)
-            audit(db, actor, request.state.request_id, "file.upload", file_id)
+            audit(db, actor, request, "file.upload", file_id)
         row = one(db, "SELECT id, status FROM reports.attachments WHERE id = :id AND NOT discarded", id=file_id)
         if row is None or row["status"] == "failed":
             raise HTTPException(409, "上传已结束，请重新选择文件。")
@@ -191,7 +191,7 @@ def discard(task_id: UUID, file_id: UUID, request: Request, transaction: ActorTr
         raise absent("附件")
     if not execute(db, "SELECT reports.discard_file(:id)", id=file_id).scalar_one():
         raise absent("附件")
-    audit(db, actor, request.state.request_id, "file.discard", file_id)
+    audit(db, actor, request, "file.discard", file_id)
 
 
 @router.put("/{task_id}/{grant}-grants/{user_id}", dependencies=WRITE)
@@ -200,7 +200,7 @@ def change_grant(task_id: UUID, grant: Grant, user_id: UUID, payload: GrantForm,
     db, actor = transaction
     allowed = execute(db, f"SELECT reports.change_{grant}(:task, :user, :active)",
                       task=task_id, user=user_id, active=payload.active).scalar_one()
-    audit(db, actor, request.state.request_id, f"file.change_{grant}_grant", task_id,
+    audit(db, actor, request, f"file.change_{grant}_grant", task_id,
           result="success" if allowed else "denied", details={"user_id": str(user_id), "active": payload.active})
     if not allowed:
         return JSONResponse({"detail": "无法更改该账号的报告授权。"}, status_code=403)
@@ -228,7 +228,7 @@ def deliver(task_id, version_id, file_id, part, page, request, transaction):
     )
     context = {"task_id": str(task_id), "version_id": str(version_id)}
     if not allowed:
-        audit(db, actor, request.state.request_id, action, file_id, result="denied", details=context)
+        audit(db, actor, request, action, file_id, result="denied", details=context)
         return JSONResponse({"detail": "附件不存在或当前账号无权访问。"}, status_code=404)
     service = storage(request)
     if not read_slots.acquire(blocking=False):
@@ -242,7 +242,7 @@ def deliver(task_id, version_id, file_id, part, page, request, transaction):
             context["page"] = page
     finally:
         read_slots.release()
-    audit(db, actor, request.state.request_id, action, file_id, details=context)
+    audit(db, actor, request, action, file_id, details=context)
     if part == "original":
         extension = FORMATS[row["media_type"]]
         return Response(data, media_type="application/octet-stream", headers={

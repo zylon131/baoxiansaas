@@ -137,7 +137,7 @@ def export_fees(filters: Filters, request: Request, transaction: ActorTransactio
         out.writerow([item["task_number"], TASK_LABELS[row["task_type"]],
                       row["completed_at"].astimezone(LOCAL_ZONE).strftime("%Y-%m-%d %H:%M"),
                       *orgs, *(format_yuan(row[amount]) for amount in amounts)])
-    audit(db, actor, request.state.request_id, "billing.export", actor["organization_id"],
+    audit(db, actor, request, "billing.export", actor["organization_id"],
           details={"rows": len(rows), "start": filters["start"].date().isoformat(),
                    "end": (filters["end"] - timedelta(days=1)).date().isoformat(),
                    "task_type": filters["type"], "organization_id": str(filters["filter_org"]) if filters["filter_org"] else None})

@@ -108,7 +108,7 @@ def history(db, actor, request, task_id, action, previous, status):
     execute(db, """INSERT INTO work.task_history (task_id, actor_id, action, previous_status, status)
                    VALUES (:task, :actor, :action, :previous, :status)""",
             task=task_id, actor=actor["id"], action=action, previous=previous, status=status)
-    audit(db, actor, request.state.request_id, "task." + action, task_id,
+    audit(db, actor, request, "task." + action, task_id,
           details={"previous_status": previous, "status": status})
 
 
@@ -218,7 +218,7 @@ def task_detail(task_id: UUID, request: Request, transaction: ActorTransaction):
                 raise absent("任务")
             result["injured_contact"] = crypto.open(contact["insurer_id"], contact["injured_id"], "injury",
                                                    contact["sealed_fields"], ("name", "phone"))
-        audit(db, actor, request.state.request_id, "task.read_sensitive", task_id)
+        audit(db, actor, request, "task.read_sensitive", task_id)
 
     if "investigator" not in actor["roles"] or "supervisor" in actor["roles"]:
         result["history"] = many(db, """SELECT action, previous_status, status, created_at

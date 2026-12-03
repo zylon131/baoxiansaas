@@ -1,3 +1,7 @@
+import csv
+import json
+from datetime import timedelta, timezone
+from io import StringIO
 from typing import Literal
 from uuid import UUID
 
@@ -7,11 +11,15 @@ from pydantic import BaseModel, Field, SecretStr, field_validator
 
 from app.db import execute, many, one
 from app.identity.auth import ActorTransaction, PASSWORDS, csrf_guard
-from app.security.audit import audit
+from app.security.audit import ACTION_LABELS, audit
 
 router = APIRouter(prefix="/api/identity")
 Kind = Literal["insurer", "investigator"]
 Role = Literal["insurer_staff", "supervisor", "investigator", "finance", "security_auditor"]
+SIGNED_IN = ["platform_admin", "insurer_staff", "supervisor", "investigator", "finance", "security_auditor"]
+AUDIT_PAGE = 100
+AUDIT_EXPORT_LIMIT = 20_000
+BEIJING = timezone(timedelta(hours=8))
 WRITE = [Depends(csrf_guard)]
 
 ROLE_KINDS = {
@@ -71,7 +79,7 @@ def absent(kind: str):
 
 
 def deny_change(db, actor, request, action, resource):
-    audit(db, actor, request.state.request_id, action, resource, result="denied")
+    audit(db, actor, request, action, resource, result="denied")
     return JSONResponse(status_code=403, content={"detail": "当前账号无此变更权限。"})
 
 
@@ -87,7 +95,9 @@ def add_roles(db, user, roles):
 
 @router.get("/organizations")
 def organizations(transaction: ActorTransaction):
-    db, _ = transaction
+    db, actor = transaction
+    # 任意已登录角色可读：行级安全只返回本机构，平台管理员可见全部。
+    require(actor, *SIGNED_IN)
     return many(db, "SELECT id, kind, name, active FROM identity.organizations ORDER BY name")
 
 
@@ -108,7 +118,7 @@ def add_organization(payload: OrganizationForm, request: Request, transaction: A
         db, """INSERT INTO identity.organizations (kind, name) VALUES (:kind, :name)
                RETURNING id, kind, name, active""", kind=payload.kind, name=payload.name,
     )
-    audit(db, actor, request.state.request_id, "organization.create", item["id"], organization=item["id"])
+    audit(db, actor, request, "organization.create", item["id"], organization=item["id"])
     return item
 
 
@@ -141,7 +151,7 @@ def change_organization(
         details["active"] = payload.active
     if payload.name is not None:
         details["renamed"] = True
-    audit(db, actor, request.state.request_id, action, organization_id,
+    audit(db, actor, request, action, organization_id,
           organization=organization_id, details=details)
     return item
 
@@ -179,7 +189,7 @@ def add_user(payload: UserForm, request: Request, transaction: ActorTransaction)
     add_roles(db, user, payload.roles)
     execute(db, "SELECT auth.store_initial_credential(:id, :hash)",
             id=user["id"], hash=PASSWORDS.hash(payload.password.get_secret_value()))
-    audit(db, actor, request.state.request_id, "user.create", user["id"],
+    audit(db, actor, request, "user.create", user["id"],
           organization=org["id"], details={"roles": sorted(payload.roles)})
     return {**user, "roles": sorted(payload.roles)}
 
@@ -207,7 +217,7 @@ def change_user(user_id: UUID, payload: StatusForm, request: Request, transactio
     execute(db, "UPDATE identity.users SET active = :active WHERE id = :id", active=payload.active, id=user_id)
     if not payload.active:
         execute(db, "SELECT auth.revoke_user_sessions(:id)", id=user_id)
-    audit(db, actor, request.state.request_id, "user.status", user_id,
+    audit(db, actor, request, "user.status", user_id,
           organization=user["organization_id"], details={"active": payload.active})
     return {**user, "active": payload.active}
 
@@ -226,14 +236,16 @@ def change_roles(user_id: UUID, payload: RolesForm, request: Request, transactio
     execute(db, "DELETE FROM identity.user_roles WHERE user_id = :id", id=user_id)
     add_roles(db, user, payload.roles)
     execute(db, "SELECT auth.revoke_user_sessions(:id)", id=user_id)
-    audit(db, actor, request.state.request_id, "user.roles", user_id, organization=user["organization_id"],
+    audit(db, actor, request, "user.roles", user_id, organization=user["organization_id"],
           details={"previous": user["roles"], "roles": sorted(payload.roles)})
     return {**user, "roles": sorted(payload.roles)}
 
 
 @router.get("/partnerships")
 def partnerships(transaction: ActorTransaction):
-    db, _ = transaction
+    db, actor = transaction
+    # 任意已登录角色可读：行级安全返回本机构的有效合作，平台管理员可见全部。
+    require(actor, *SIGNED_IN)
     return many(db, "SELECT id, insurer_id, investigator_id, active FROM identity.partnerships ORDER BY id")
 
 
@@ -251,7 +263,7 @@ def add_partnership(payload: PartnershipForm, request: Request, transaction: Act
                VALUES (:insurer, :investigator) RETURNING id, insurer_id, investigator_id, active""",
         insurer=payload.insurer_id, investigator=payload.investigator_id,
     )
-    audit(db, actor, request.state.request_id, "partnership.create", item["id"], organization=item["insurer_id"])
+    audit(db, actor, request, "partnership.create", item["id"], organization=item["insurer_id"])
     return item
 
 
@@ -272,20 +284,65 @@ def change_partnership(
     )
     if item is None:
         raise absent("可变更的合作关系")
-    audit(db, actor, request.state.request_id, "partnership.status", partnership_id,
+    audit(db, actor, request, "partnership.status", partnership_id,
           organization=item["insurer_id"], details={"active": payload.active})
     return item
 
 
+def audit_filters(result: str | None, action: str | None, actor_id: UUID | None) -> dict:
+    return {"result": result, "action": action, "actor": actor_id}
+
+
 @router.get("/audit")
-def audit_events(transaction: ActorTransaction, response: Response,
-                 result: Literal["success", "denied"] | None = None, offset: int = Query(0, ge=0)):
+def audit_events(
+    transaction: ActorTransaction, response: Response, result: Literal["success", "denied"] | None = None,
+    action: str | None = Query(default=None, min_length=1, max_length=100),
+    actor_id: UUID | None = None, offset: int = Query(0, ge=0),
+):
     db, actor = transaction
     require(actor, "security_auditor")
-    where, params = ("WHERE result = :result", {"result": result}) if result else ("", {})
-    response.headers["X-Total-Count"] = str(
-        execute(db, f"SELECT count(*) FROM identity.audit_events {where}", **params).scalar_one()
-    )
-    return many(db, f"""SELECT id, actor_id, organization_id, resource_id, action, result, request_id,
-                   details, occurred_at FROM identity.audit_events {where}
-                   ORDER BY occurred_at DESC, id LIMIT 100 OFFSET :offset""", offset=offset, **params)
+    # 名称与对象由定义者权限的函数拼好；筛选总数随首行返回，空页时按 0 计。
+    rows = many(db, "SELECT * FROM identity.audit_overview(:result, :action, :actor, :offset, :limit)",
+                **audit_filters(result, action, actor_id), offset=offset, limit=AUDIT_PAGE)
+    response.headers["X-Total-Count"] = str(rows[0]["total"] if rows else 0)
+    return [{key: value for key, value in row.items() if key != "total"} for row in rows]
+
+
+@router.get("/audit/facets")
+def audit_facets(transaction: ActorTransaction):
+    db, actor = transaction
+    require(actor, "security_auditor")
+    facets = execute(db, "SELECT identity.audit_facets()").scalar_one()
+    actions = facets.get("actions") or []
+    return {
+        "actions": [{"action": action, "label": ACTION_LABELS.get(action, action)} for action in actions],
+        "actors": facets.get("actors") or [],
+    }
+
+
+@router.post("/audit/export", dependencies=WRITE)
+def export_audit(request: Request, transaction: ActorTransaction,
+                 result: Literal["success", "denied"] | None = None,
+                 action: str | None = Query(default=None, min_length=1, max_length=100),
+                 actor_id: UUID | None = None):
+    db, actor = transaction
+    require(actor, "security_auditor")
+    rows = many(db, "SELECT * FROM identity.audit_overview(:result, :action, :actor, 0, :limit)",
+                **audit_filters(result, action, actor_id), limit=AUDIT_EXPORT_LIMIT)
+    output = StringIO(newline="")
+    out = csv.writer(output)
+    out.writerow(["发生时间（北京时间）", "操作者账号", "所属机构", "审计动作", "动作代码", "对象", "执行结果",
+                  "来源 IP", "请求追踪 ID", "详情"])
+    for row in rows:
+        out.writerow([
+            row["occurred_at"].astimezone(BEIJING).strftime("%Y-%m-%d %H:%M:%S"), row["actor_login"] or "",
+            row["organization_name"] or "", ACTION_LABELS.get(row["action"], row["action"]), row["action"],
+            row["resource_label"] or "", "已执行" if row["result"] == "success" else "拒绝拦截",
+            row["source_ip"] or "", row["request_id"], json.dumps(row["details"], ensure_ascii=False),
+        ])
+    audit(db, actor, request, "audit.export", actor["organization_id"], details={
+        "rows": len(rows), "truncated": len(rows) >= AUDIT_EXPORT_LIMIT,
+        "result": result, "action": action, "actor_id": str(actor_id) if actor_id else None,
+    })
+    return Response(output.getvalue().encode("utf-8-sig"), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="security-audit.csv"'})

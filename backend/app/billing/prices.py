@@ -41,7 +41,7 @@ def organization_price(organization_id: UUID, task_type: TaskType, payload: Pric
                    VALUES (:id, :kind, :type, :cents)
                    ON CONFLICT (organization_id, task_type) DO UPDATE SET cents = EXCLUDED.cents""",
             id=organization_id, type=task_type, kind=organization["kind"], cents=payload.cents)
-    audit(db, actor, request.state.request_id, "billing.organization_price", organization_id,
+    audit(db, actor, request, "billing.organization_price", organization_id,
           details={"task_type": task_type, "previous_cents": previous and previous["cents"],
                    "cents": payload.cents, "reason": payload.reason})
 
@@ -64,9 +64,20 @@ def investigator_rate(user_id: UUID, task_type: TaskType, payload: PriceForm, re
                    VALUES (:id, :organization, :type, :cents)
                    ON CONFLICT (investigator_id, task_type) DO UPDATE SET cents = EXCLUDED.cents""",
             id=user_id, type=task_type, organization=user["organization_id"], cents=payload.cents)
-    audit(db, actor, request.state.request_id, "billing.investigator_rate", user_id,
+    audit(db, actor, request, "billing.investigator_rate", user_id,
           details={"task_type": task_type, "previous_cents": previous and previous["cents"],
                    "cents": payload.cents, "reason": payload.reason})
+
+
+@router.get("/tasks/{task_id}/reward")
+def task_reward(task_id: UUID, transaction: ActorTransaction):
+    """当前执行人本次派单的报酬，供调整前展示与带入默认值。"""
+    db, actor = transaction
+    require(actor, "platform_admin")
+    current = one(db, "SELECT * FROM billing.current_reward(:task)", task=task_id)
+    if current is None:
+        raise HTTPException(409, "当前任务没有可调整的派单报酬。")
+    return current
 
 
 @router.post("/tasks/{task_id}/reward", dependencies=WRITE)
@@ -77,5 +88,5 @@ def adjust_reward(task_id: UUID, payload: PriceForm, request: Request, transacti
                  task=task_id, cents=payload.cents, reason=payload.reason)
     if result is None:
         raise HTTPException(409, "当前任务没有可调整的派单报酬。")
-    audit(db, actor, request.state.request_id, "billing.adjust_reward", task_id, details=result)
+    audit(db, actor, request, "billing.adjust_reward", task_id, details=result)
     return result

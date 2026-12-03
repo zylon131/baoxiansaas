@@ -89,7 +89,7 @@ def add_hospital(payload: HospitalForm, request: Request, transaction: ActorTran
         db, """INSERT INTO work.hospitals (name, active) VALUES (:name, :active)
                RETURNING id, name, active""", **payload.model_dump(),
     )
-    audit(db, actor, request.state.request_id, "hospital.create", item["id"])
+    audit(db, actor, request, "hospital.create", item["id"])
     return item
 
 
@@ -101,7 +101,7 @@ def update_hospital(hospital_id: UUID, payload: HospitalForm, request: Request, 
                       RETURNING id, name, active""", id=hospital_id, **payload.model_dump())
     if item is None:
         raise absent("医院")
-    audit(db, actor, request.state.request_id, "hospital.update", hospital_id, details={"active": payload.active})
+    audit(db, actor, request, "hospital.update", hospital_id, details={"active": payload.active})
     return item
 
 
@@ -148,7 +148,7 @@ def set_coverage(user_id: UUID, payload: CoverageForm, request: Request, transac
         execute(db, """INSERT INTO work.hospital_coverage (organization_id, investigator_id, hospital_id)
                        VALUES (:org, :user, :hospital)""",
                 org=actor["organization_id"], user=user_id, hospital=hospital_id)
-    audit(db, actor, request.state.request_id, "investigator.coverage", user_id,
+    audit(db, actor, request, "investigator.coverage", user_id,
           details={"hospital_count": len(payload.hospital_ids)})
     return {"hospital_ids": payload.hospital_ids}
 
@@ -195,7 +195,7 @@ def add_case(payload: CaseForm, request: Request, transaction: ActorTransaction)
                       VALUES (:org, :owner, :case_number, :accident_date)
                       RETURNING id, case_number, owner_id, accident_date, created_at""",
                org=actor["organization_id"], owner=actor["id"], **payload.model_dump())
-    audit(db, actor, request.state.request_id, "case.create", item["id"])
+    audit(db, actor, request, "case.create", item["id"])
     return item
 
 
@@ -219,7 +219,7 @@ def update_case(case_id: UUID, payload: CaseForm, request: Request, transaction:
                id=case_id, **payload.model_dump())
     if item is None:
         raise absent("案件")
-    audit(db, actor, request.state.request_id, "case.update", case_id)
+    audit(db, actor, request, "case.update", case_id)
     return item
 
 
@@ -251,7 +251,7 @@ def injured(case_id: UUID, request: Request, transaction: ActorTransaction):
                 masked = None
         result.append({**row, "masked_name": masked})
     if opened:
-        audit(db, actor, request.state.request_id, "injury.list", case_id, details={"count": len(result)})
+        audit(db, actor, request, "injury.list", case_id, details={"count": len(result)})
     return result
 
 
@@ -264,7 +264,7 @@ def injury_detail(injured_id: UUID, request: Request, transaction: ActorTransact
     if item is None:
         raise absent("伤员记录")
     private = fields(request).open(item.pop("insurer_id"), injured_id, "injury", item.pop("sealed_fields"), INJURED_FIELDS)
-    audit(db, actor, request.state.request_id, "injury.read", injured_id)
+    audit(db, actor, request, "injury.read", injured_id)
     return {**item, **private}
 
 
@@ -283,7 +283,7 @@ def save_injury(db, actor, request, case_id, injured_id, payload, *, update=Fals
                           VALUES (:id, :case, :org, :hospital, CAST(:sealed AS jsonb))
                           RETURNING id, case_id, hospital_id, created_at""",
                    case=case_id, org=actor["organization_id"], **values)
-    audit(db, actor, request.state.request_id, "injury.update" if update else "injury.create", injured_id)
+    audit(db, actor, request, "injury.update" if update else "injury.create", injured_id)
     return item
 
 

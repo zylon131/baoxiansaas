@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import Engine
 
 from app.db import execute, one, set_actor
+from app.security.audit import client_ip
 
 SESSION_COOKIE = "__Host-investigation-session"
 CSRF_COOKIE = "__Host-investigation-csrf"
@@ -107,7 +108,7 @@ def match_totp_step(seed: str, code: str) -> int | None:
 @router.post("/login", dependencies=[Depends(csrf_guard)])
 def login(payload: LoginForm, request: Request, response: Response):
     login_name = payload.login.strip().lower()
-    host = request.client.host if request.client else "unknown"
+    host = client_ip(request) or "unknown"
     with engine(request).begin() as db:
         ip_allowed = execute(
             db, "SELECT auth.record_attempt(:subject, 60)", subject=digest("ip:" + host),
@@ -148,6 +149,8 @@ def login(payload: LoginForm, request: Request, response: Response):
             db, "SELECT auth.open_session(:account, :digest, :verified)",
             account=account["user_id"], digest=digest(token), verified=account["mfa_required"],
         )
+        # 登录成功即清零该账号的尝试计数：限流只针对连续失败。
+        execute(db, "SELECT auth.clear_attempts(:subject)", subject=digest("account:" + login_name))
         actor = one(db, "SELECT * FROM auth.session_actor(:digest)", digest=digest(token))
         if actor is None:
             raise HTTPException(401, "账号不可用，请联系管理员。")

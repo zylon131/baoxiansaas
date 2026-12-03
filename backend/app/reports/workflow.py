@@ -89,7 +89,7 @@ def detail(task_id: UUID, version_id: UUID, request: Request, transaction: Actor
                WHERE f.version_id = :id ORDER BY a.created_at, a.id""", id=version_id,
     )
     item["can_download"] = execute(db, "SELECT reports.can_download(:task)", task=task_id).scalar_one()
-    audit(db, actor, request.state.request_id, "report.read", version_id)
+    audit(db, actor, request, "report.read", version_id)
     return item
 
 
