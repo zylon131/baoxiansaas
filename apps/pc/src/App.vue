@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   ElButton, ElCheckbox, ElCheckboxGroup, ElConfigProvider, ElDialog, ElEmpty,
   ElForm, ElFormItem, ElInput, ElMessage, ElMessageBox, ElOption, ElPagination, ElSelect,
@@ -45,6 +45,9 @@ const page = ref<Page>('work')
 // 当前页面与工作台区域同步到地址栏 hash，刷新和前进后退都能回到原位置。
 const workArea = ref<WorkArea>('tasks')
 const pendingWorkCount = ref(0)
+// 标签页标题带待办数：切到别的标签页也能看到有没有事要做。
+const baseTitle = document.title
+watch(pendingWorkCount, count => { document.title = count > 0 ? `（${count}）${baseTitle}` : baseTitle }, { immediate: true })
 const reauthOpen = ref(false)
 // 重新登录后递增，让自带数据加载的工作台、费用页、价格页重新挂载并取数。
 const sessionEpoch = ref(0)

@@ -159,7 +159,9 @@ def test_w2_business_flow_with_test_provider(installation, clients, monkeypatch)
     assert b.get(task).status_code == 404
     supervisor_view = lead.get(task)
     assert supervisor_view.status_code == 200
-    assert "contact" not in supervisor_view.json() and "instructions" not in supervisor_view.json()
+    # 主管派单前可读调查要求；联系方式与保险内部备注仍不开放。
+    assert supervisor_view.json()["instructions"] == payload["instructions"]
+    assert not {"contact", "department", "notes"} & supervisor_view.json().keys()
     assert "hospital_id" not in root.get(task).json()
     assert send(lead, app, "POST", task + "/assign", {"investigator_id": str(actors["field-b"]["id"])}).status_code == 409
     assert send(lead, app, "POST", task + "/assign", {"investigator_id": str(actors["field-a"]["id"])}).status_code == 200

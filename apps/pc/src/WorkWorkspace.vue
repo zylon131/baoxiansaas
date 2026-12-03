@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, defineComponent, h, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, defineComponent, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   ElButton, ElCheckbox, ElCheckboxGroup, ElDialog, ElDrawer, ElEmpty,
   ElForm, ElFormItem, ElInput, ElMessage, ElMessageBox, ElOption, ElPagination, ElSelect,
@@ -11,6 +11,7 @@ import DownloadGrants from './DownloadGrants.vue'
 import RewardAdjustment from './RewardAdjustment.vue'
 import ReportWorkflow from '../../shared/ReportWorkflow.vue'
 import { api, apiPage, ApiError, message, type Actor } from '../../shared/api'
+import { watchWhileVisible } from '../../shared/poll'
 import {
   copyText, formatDateTime, historyActionLabels, shortTaskNumber,
   taskStatuses, taskStepState, taskTypeShort, taskTypes, terminal,
@@ -75,6 +76,10 @@ const numberFilter = ref('')
 const statusFilter = ref<TaskStatus | ''>('')
 const kpiMode = ref<View>('all')
 const stats = ref<KpiStats>()
+// 自动更新：上一次读到的统计快照，以及检查失败时显示在页面上的说明。
+let lastStats = ''
+const autoUpdateError = ref('')
+let stopAutoUpdate: (() => void) | undefined
 const taskPage = ref(1)
 const taskTotal = ref(0)
 const casePage = ref(1)
@@ -140,12 +145,24 @@ const dispatchLabel = computed(() => {
   return selfDispatch.value ? '转派给自己' : '确认转派'
 })
 
-function syncBadge() {
+// 待办数字：保险公司看待审核，主管看待派单与驳回重查，平台看超期。
+function pendingCount(summary: KpiStats) {
+  if (insurer) return summary.pending_review
+  if (supervisor) return summary.pending_dispatch + summary.rework
+  return platform ? summary.overdue : 0
+}
+
+// 数字比上一次增加时弹一条提示；首次加载只更新数字。
+function syncBadge(before?: KpiStats) {
   const summary = stats.value
   if (!summary) return
-  if (insurer) emit('pendingCount', summary.pending_review)
-  else if (supervisor) emit('pendingCount', summary.pending_dispatch + summary.rework)
-  else if (platform) emit('pendingCount', summary.overdue)
+  const count = pendingCount(summary)
+  emit('pendingCount', count)
+  if (!before || count <= pendingCount(before)) return
+  let hint = '有任务已超出截止时间'
+  if (insurer) hint = '有调查报告等待您审核'
+  else if (supervisor) hint = before.rework < summary.rework ? '有任务被驳回，需要安排重新调查' : '有新的委托任务等待派单'
+  ElMessage.info(hint)
 }
 
 function selectKpi(mode: View) {
@@ -239,6 +256,24 @@ async function loadMeta() {
   await Promise.all(jobs)
 }
 
+function taskQuery() {
+  const query = new URLSearchParams()
+  if (numberFilter.value) query.set('number', numberFilter.value)
+  if (statusFilter.value) query.set('status', statusFilter.value)
+  if (kpiMode.value !== 'all') query.set('view', kpiMode.value)
+  if (taskPage.value > 1) query.set('offset', String((taskPage.value - 1) * PAGE_SIZE))
+  return query
+}
+
+function applyTasks(page: { items: Task[], total: number }, summary: KpiStats) {
+  const before = stats.value
+  allTasks.value = page.items
+  taskTotal.value = page.total
+  stats.value = summary
+  lastStats = JSON.stringify(summary)
+  syncBadge(before)
+}
+
 async function reload() {
   if (area.value === 'hospitals') {
     hospitals.value = await api<Hospital[]>(work + '/hospitals')
@@ -251,19 +286,11 @@ async function reload() {
     caseTotal.value = page.total
   } else if (area.value === 'tasks') {
     // 列表按筛选条件分页取数；KPI 卡片用独立的统计接口，不随搜索变化。
-    const query = new URLSearchParams()
-    if (numberFilter.value) query.set('number', numberFilter.value)
-    if (statusFilter.value) query.set('status', statusFilter.value)
-    if (kpiMode.value !== 'all') query.set('view', kpiMode.value)
-    if (taskPage.value > 1) query.set('offset', String((taskPage.value - 1) * PAGE_SIZE))
     const [page, summary] = await Promise.all([
-      apiPage<Task>(work + '/tasks?' + query),
+      apiPage<Task>(work + '/tasks?' + taskQuery()),
       api<KpiStats>(work + '/tasks/stats'),
     ])
-    allTasks.value = page.items
-    taskTotal.value = page.total
-    stats.value = summary
-    syncBadge()
+    applyTasks(page, summary)
   } else if (area.value === 'coverage') {
     const [members, hosps] = await Promise.all([
       api<Member[]>(work + '/investigators'),
@@ -275,6 +302,29 @@ async function reload() {
       coverageMember.value = members[0]!.id
       hospitalCoverage.value = [...members[0]!.hospital_ids]
     }
+  }
+}
+
+// 自动更新：页面可见时每分钟读一次统计，数字有变化才静默刷新列表与卡片，不碰表单、弹窗和任务抽屉。
+// 有操作进行中时跳过这一次；检查失败在页面上标明，下一次成功后清除。
+async function checkForUpdates() {
+  if (busy.value) return
+  try {
+    const summary = await api<KpiStats>(work + '/tasks/stats')
+    const snapshot = JSON.stringify(summary)
+    if (snapshot !== lastStats) {
+      if (area.value === 'tasks' && lastStats) {
+        applyTasks(await apiPage<Task>(work + '/tasks?' + taskQuery()), summary)
+      } else {
+        const before = stats.value
+        stats.value = summary
+        lastStats = snapshot
+        syncBadge(before)
+      }
+    }
+    autoUpdateError.value = ''
+  } catch {
+    autoUpdateError.value = '自动更新暂不可用，稍后会重试'
   }
 }
 
@@ -607,7 +657,7 @@ function dispatchCurrentTask() {
     return
   }
   if (!isRated(target)) {
-    ElMessage.warning('该调查员缺少本任务类型的标准报酬，请联系平台运营配置价格后再派单。')
+    ElMessage.warning('该调查员缺少本任务类型的标准报酬，请先在「调查员报酬」中配置后再派单。')
     return
   }
   void run(async () => {
@@ -651,10 +701,14 @@ function saveCoverage() {
   })
 }
 
-onMounted(() => void run(async () => {
-  await loadMeta()
-  await reload()
-}))
+onMounted(() => {
+  void run(async () => {
+    await loadMeta()
+    await reload()
+  })
+  stopAutoUpdate = watchWhileVisible(() => void checkForUpdates())
+})
+onBeforeUnmount(() => stopAutoUpdate?.())
 </script>
 
 <template>
@@ -680,6 +734,8 @@ onMounted(() => void run(async () => {
             {{ areaLabels[option] }}
           </button>
         </div>
+        <!-- 自动更新失败时在每个区域都能看到，下一次检查成功后消失。 -->
+        <span v-if="autoUpdateError" class="text-danger" style="font-size: 12px;" role="status">{{ autoUpdateError }}</span>
         <ElButton v-if="insurer" type="primary" @click="openCaseModal()">+ 新建案件 / 发单</ElButton>
         <ElButton v-if="platform && area === 'hospitals'" type="primary" @click="openHospitalModal()">+ 新增医院</ElButton>
       </div>
@@ -777,7 +833,7 @@ onMounted(() => void run(async () => {
         </div>
 
         <ElTable v-if="allTasks.length" :data="allTasks" v-loading="busy" stripe @row-click="(row: Task) => openTaskDrawer(row.id)">
-          <ElTableColumn label="任务编号" :width="platform ? undefined : 150" :min-width="platform ? 220 : undefined">
+          <ElTableColumn label="任务编号" :width="platform ? undefined : 146" :min-width="platform ? 220 : undefined">
             <template #default="{ row }">
               <div class="task-id-cell" @click.stop>
                 <ElTooltip :content="row.task_number" placement="top">
@@ -791,19 +847,22 @@ onMounted(() => void run(async () => {
             </template>
           </ElTableColumn>
 
-          <ElTableColumn v-if="insurer" label="所属案件" width="140" show-overflow-tooltip>
+          <ElTableColumn v-if="insurer" label="案件 / 伤员" width="150">
             <template #default="{ row }">
-              <span class="mono" style="font-weight: 500; white-space: nowrap;">{{ row.case_number || '—' }}</span>
+              <div class="case-cell">
+                <span class="mono" style="font-weight: 500;">{{ row.case_number || '—' }}</span>
+                <span class="text-secondary">{{ row.injured_name || '—' }}</span>
+              </div>
             </template>
           </ElTableColumn>
 
-          <ElTableColumn v-if="!platform" label="调查医院" min-width="140" show-overflow-tooltip>
+          <ElTableColumn v-if="!platform" label="调查医院" min-width="132" show-overflow-tooltip>
             <template #default="{ row }">
               <strong>{{ hospitalName(row.hospital_id) }}</strong>
             </template>
           </ElTableColumn>
 
-          <ElTableColumn v-if="insurer" label="受托调查机构" min-width="160" show-overflow-tooltip>
+          <ElTableColumn v-if="insurer" label="受托调查机构" min-width="130" show-overflow-tooltip>
             <template #default="{ row }">
               <span class="text-secondary">{{ partnerName(row.investigator_org_id) }}</span>
             </template>
@@ -821,7 +880,7 @@ onMounted(() => void run(async () => {
             </template>
           </ElTableColumn>
 
-          <ElTableColumn label="状态" width="190" class-name="cell-nowrap">
+          <ElTableColumn label="状态" width="168" class-name="cell-nowrap">
             <template #default="{ row }">
               <span class="status-pill" :data-status="row.status">{{ taskStatuses[row.status as TaskStatus] }}</span>
               <span v-if="row.overdue" class="overdue-badge">已超期</span>
@@ -1363,6 +1422,7 @@ onMounted(() => void run(async () => {
             maxlength="2000"
             placeholder="请明确需核查的医疗资料清单（如入院记录、影像报告、手术记录、费用清单等）"
           />
+          <p class="field-hint">调查公司的派单主管能看到这项要求，请勿填写伤员姓名、证件号等身份信息。</p>
         </ElFormItem>
 
         <ElFormItem label="保险公司内部备注（选填，调查侧不可见）">
@@ -1412,6 +1472,9 @@ onMounted(() => void run(async () => {
 
 <style scoped>
 .field-hint { font-size: 12px; color: var(--ink-muted); margin-top: 8px; }
+/* 案件号与伤员全名上下两行：姓名直接可辨，又不多占一列的宽度。 */
+.case-cell { display: flex; flex-direction: column; gap: 2px; line-height: 18px; }
+.case-cell > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .case-injury { display: grid; gap: 8px; }
 .case-task-list { display: grid; gap: 6px; margin-left: 12px; }
 .case-task-row {

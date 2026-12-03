@@ -1,3 +1,4 @@
+import json
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 import pytest
@@ -9,24 +10,29 @@ from test_w2 import TestKeyProvider, send
 
 
 def seeded_task(installation, *, file_status=None):
-    _, owner, _, actors, orgs, _ = installation
+    app, owner, _, actors, orgs, _ = installation
     task, case, injury, hospital = [uuid4() for _ in range(4)]
     file_id = uuid4() if file_status else None
     insurer = orgs["insurer-a"]["id"]
     company = orgs["team-a"]["id"]
     worker = actors["field-a"]["id"]
+    # 任务要求与伤员姓名按正式路径加密：主管读任务详情、列表带伤员姓名时都要能解开。
+    crypto = app.state.fields
+    sealed_task = json.dumps(crypto.seal(insurer, task, "task", {"instructions": "虚构取证要求", "contact": "虚构联系方式"})) if crypto else "{}"
+    sealed_injury = json.dumps(crypto.seal(insurer, injury, "injury", {"name": "虚构伤员"})) if crypto else "{}"
     with owner.begin() as db:
         execute(db, "INSERT INTO work.hospitals (id, name) VALUES (:id, :name)", id=hospital, name="虚构医院-" + hospital.hex)
         execute(db, """INSERT INTO work.cases (id, insurer_id, owner_id, case_number)
                        VALUES (:id, :org, :owner, :number)""", id=case, org=insurer, owner=actors["insurer-a"]["id"], number=case.hex)
         execute(db, """INSERT INTO work.injured (id, case_id, insurer_id, hospital_id, sealed_fields)
-                       VALUES (:id, :case, :org, :hospital, '{}'::jsonb)""",
-                id=injury, case=case, org=insurer, hospital=hospital)
+                       VALUES (:id, :case, :org, :hospital, CAST(:sealed AS jsonb))""",
+                id=injury, case=case, org=insurer, hospital=hospital, sealed=sealed_injury)
         execute(db, """INSERT INTO work.tasks (id, case_id, insurer_id, injured_id, hospital_id, investigator_org_id,
                            assignee_id, task_type, status, due_at, sealed_fields, insurance_cents, service_cents, published_at)
                        VALUES (:id, :case, :org, :injury, :hospital, :company, :worker, 'initial', 'in_progress',
-                               now() + interval '1 day', '{}'::jsonb, 12000, 7000, now())""",
-                id=task, case=case, org=insurer, injury=injury, hospital=hospital, company=company, worker=worker)
+                               now() + interval '1 day', CAST(:sealed AS jsonb), 12000, 7000, now())""",
+                id=task, case=case, org=insurer, injury=injury, hospital=hospital, company=company, worker=worker,
+                sealed=sealed_task)
         execute(db, """INSERT INTO work.task_assignments
                            (task_id, organization_id, ordinal, investigator_id, assigned_by, reward_cents)
                        VALUES (:task, :company, 1, :worker, :supervisor, 2100)""",

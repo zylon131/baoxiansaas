@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, SecretStr, field_validator
 
 from app.db import execute, many, one
 from app.identity.auth import ActorTransaction, PASSWORDS, csrf_guard
-from app.security.audit import ACTION_LABELS, audit
+from app.security.audit import ACTION_LABELS, audit, audit_target
 
 router = APIRouter(prefix="/api/identity")
 Kind = Literal["insurer", "investigator"]
@@ -305,6 +305,8 @@ def audit_events(
     rows = many(db, "SELECT * FROM identity.audit_overview(:result, :action, :actor, :offset, :limit)",
                 **audit_filters(result, action, actor_id), offset=offset, limit=AUDIT_PAGE)
     response.headers["X-Total-Count"] = str(rows[0]["total"] if rows else 0)
+    for row in rows:
+        row["resource_label"] = audit_target(row) or None
     return [{key: value for key, value in row.items() if key != "total"} for row in rows]
 
 
@@ -337,7 +339,7 @@ def export_audit(request: Request, transaction: ActorTransaction,
         out.writerow([
             row["occurred_at"].astimezone(BEIJING).strftime("%Y-%m-%d %H:%M:%S"), row["actor_login"] or "",
             row["organization_name"] or "", ACTION_LABELS.get(row["action"], row["action"]), row["action"],
-            row["resource_label"] or "", "已执行" if row["result"] == "success" else "拒绝拦截",
+            audit_target(row), "已执行" if row["result"] == "success" else "拒绝拦截",
             row["source_ip"] or "", row["request_id"], json.dumps(row["details"], ensure_ascii=False),
         ])
     audit(db, actor, request, "audit.export", actor["organization_id"], details={

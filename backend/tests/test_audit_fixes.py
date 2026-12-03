@@ -1,4 +1,5 @@
 """审计修复回归：列表分页与总数、KPI 统计口径、按视图筛选、派单缺价预检、重查草稿带入与附件沿用。"""
+import json
 from uuid import uuid4
 
 from app.db import execute
@@ -8,27 +9,29 @@ from test_w3 import report_crypto, seeded_task
 
 
 def seed_bulk(installation, rows):
-    """为虚构保险公司甲批量建任务；rows 为 (状态, 是否超期)。"""
-    _, owner, _, actors, orgs, _ = installation
+    """为虚构保险公司甲批量建任务；rows 为 (状态, 是否超期)。伤员姓名按正式路径加密，任务列表要解出全名。"""
+    app, owner, _, actors, orgs, _ = installation
     case, injury, hospital = uuid4(), uuid4(), uuid4()
+    insurer = orgs["insurer-a"]["id"]
     with owner.begin() as db:
         execute(db, "INSERT INTO work.hospitals (id, name) VALUES (:id, :name)", id=hospital, name="虚构医院-" + hospital.hex)
         execute(db, "INSERT INTO work.cases (id, insurer_id, owner_id, case_number) VALUES (:id, :org, :owner, :number)",
-                id=case, org=orgs["insurer-a"]["id"], owner=actors["insurer-a"]["id"], number=case.hex)
+                id=case, org=insurer, owner=actors["insurer-a"]["id"], number=case.hex)
         execute(db, """INSERT INTO work.injured (id, case_id, insurer_id, hospital_id, sealed_fields)
-                       VALUES (:id, :case, :org, :hospital, '{}'::jsonb)""",
-                id=injury, case=case, org=orgs["insurer-a"]["id"], hospital=hospital)
+                       VALUES (:id, :case, :org, :hospital, CAST(:sealed AS jsonb))""",
+                id=injury, case=case, org=insurer, hospital=hospital,
+                sealed=json.dumps(app.state.fields.seal(insurer, injury, "injury", {"name": "虚构批量伤员"})))
         for status, overdue in rows:
             execute(db, """INSERT INTO work.tasks (id, case_id, insurer_id, injured_id, hospital_id, investigator_org_id,
                                assignee_id, task_type, status, due_at, sealed_fields, insurance_cents, service_cents, published_at)
                            VALUES (:id, :case, :org, :injury, :hospital, :company, :worker, 'initial', :status,
                                    now() + (:days * interval '1 day'), '{}'::jsonb, 12000, 7000, now())""",
-                    id=uuid4(), case=case, org=orgs["insurer-a"]["id"], injury=injury, hospital=hospital,
+                    id=uuid4(), case=case, org=insurer, injury=injury, hospital=hospital,
                     company=orgs["team-a"]["id"], worker=actors["field-a"]["id"] if status != "pending_dispatch" else None,
                     status=status, days=-3 if overdue else 3)
 
 
-def test_task_list_paging_stats_and_views(installation, clients):
+def test_task_list_paging_stats_and_views(installation, clients, report_crypto):
     app, owner, _, actors, orgs, _ = installation
     insurer, admin, worker = (clients[key] for key in ("insurer-a", "admin", "field-a"))
     work = "/api/work"
@@ -36,6 +39,8 @@ def test_task_list_paging_stats_and_views(installation, clients):
 
     first = insurer.get(work + "/tasks")
     assert len(first.json()) == 100 and first.headers["X-Total-Count"] == "107"
+    # 任务列表每行带伤员全名（不脱敏）。
+    assert all(item["injured_name"] == "虚构批量伤员" for item in first.json())
     assert len(insurer.get(work + "/tasks", params={"offset": 100}).json()) == 7
     assert insurer.get(work + "/tasks", params={"offset": -1}).status_code == 422
 
@@ -67,6 +72,7 @@ def test_task_list_paging_stats_and_views(installation, clients):
     assert admin.get(work + "/tasks", params={"view": "overdue"}).headers["X-Total-Count"] == str(platform["overdue"])
     mine = worker.get(work + "/tasks", params={"mine": True})
     assert len(mine.json()) == 3 and mine.headers["X-Total-Count"] == "3"
+    assert all(item["injured_name"] == "虚构批量伤员" for item in mine.json())
 
     # 案件列表同样分页并带总数。
     with owner.begin() as db:

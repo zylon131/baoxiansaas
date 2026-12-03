@@ -9,7 +9,7 @@ from pydantic import AwareDatetime, Field
 from app.db import execute, many, one
 from app.identity.auth import ActorTransaction
 from app.identity.manage import WRITE, absent, require
-from app.security.audit import audit
+from app.security.audit import LIST_RESOURCE, audit
 from app.work.catalog import Trimmed, active_hospital, fields, investigator
 
 router = APIRouter(prefix="/api/work/tasks")
@@ -127,8 +127,36 @@ def protected_draft(db, actor, request, task_id, payload):
 LIST_FROM = """FROM work.tasks t LEFT JOIN work.cases c ON c.id = t.case_id"""
 
 
+def add_injured_names(db, request, actor, items, *, mine):
+    """列表上的伤员全名（不脱敏，龙哥 2026-12-03 决定）：保险公司读本机构伤员记录；调查员只读派给本人且在途的任务，
+    与任务详情同一口径。每次请求记一条审计，不逐行记。读不出姓名时整页按敏感数据不可用处理。"""
+    ids = [item["id"] for item in items]
+    if mine:
+        rows = many(db, """SELECT t.id AS task_id, c.injured_id, c.insurer_id, c.sealed_fields
+                           FROM work.tasks t LEFT JOIN LATERAL work.assigned_contact(t.id) c ON true
+                           WHERE t.id = ANY(:ids)""", ids=ids)
+    else:
+        rows = many(db, """SELECT t.id AS task_id, i.id AS injured_id, i.insurer_id, i.sealed_fields
+                           FROM work.tasks t JOIN work.injured i ON i.id = t.injured_id
+                           WHERE t.id = ANY(:ids)""", ids=ids)
+    if not rows:
+        return
+    crypto = fields(request)
+    names = {}
+    for row in rows:
+        name = crypto.open(row["insurer_id"], row["injured_id"], "injury", row["sealed_fields"], ("name",)).get("name")
+        if name:
+            names[row["task_id"]] = name
+    for item in items:
+        if item["id"] in names:
+            item["injured_name"] = names[item["id"]]
+    if names:
+        audit(db, actor, request, "task.list_names", LIST_RESOURCE,
+              details={"count": len(names), "scope": "mine" if mine else "insurer"})
+
+
 @router.get("")
-def tasks(transaction: ActorTransaction, response: Response, number: str | None = None,
+def tasks(request: Request, transaction: ActorTransaction, response: Response, number: str | None = None,
           status: TaskStatus | None = None, mine: bool = False, view: View | None = None,
           case_id: UUID | None = None, offset: int = Query(0, ge=0)):
     db, actor = transaction
@@ -161,7 +189,10 @@ def tasks(transaction: ActorTransaction, response: Response, number: str | None 
                        {LIST_FROM}
                        {where} ORDER BY t.created_at DESC, t.id LIMIT {PAGE} OFFSET :offset""",
                 offset=offset, **params)
-    return [limited_view(item, actor["roles"]) for item in rows]
+    items = [limited_view(item, actor["roles"]) for item in rows]
+    if items and ("insurer_staff" in actor["roles"] or mine):
+        add_injured_names(db, request, actor, items, mine=mine)
+    return items
 
 
 @router.get("/stats")
@@ -202,13 +233,21 @@ def task_detail(task_id: UUID, request: Request, transaction: ActorTransaction):
     assigned_investigator = ("investigator" in actor["roles"] and item["assignee_id"] == actor["id"]
                              and item["investigator_org_id"] == actor["organization_id"]
                              and item["status"] in ASSIGNED_ACTIVE)
-    if "insurer_staff" in actor["roles"] or assigned_investigator:
+    # 主管派单前要看“要查什么”：本机构的已发布任务对主管开放调查要求一项（行级安全已限定本机构）。
+    dispatching_supervisor = "supervisor" in actor["roles"] and "platform_admin" not in actor["roles"]
+    if "insurer_staff" in actor["roles"] or assigned_investigator or dispatching_supervisor:
         # Apply row policies again when selecting sensitive fields.
         data = one(db, "SELECT sealed_fields, cancellation FROM work.tasks WHERE id = :id", id=task_id)
         if data is None:
             raise absent("任务")
         crypto = fields(request)
-        allowed = TASK_FIELDS if "insurer_staff" in actor["roles"] else ("department", "contact", "instructions")
+        if "insurer_staff" in actor["roles"]:
+            allowed = TASK_FIELDS
+        elif assigned_investigator:
+            allowed = ("department", "contact", "instructions")
+        else:
+            # 科室、联系方式、保险内部备注仍不向主管开放。
+            allowed = ("instructions",)
         result.update(crypto.open(item["insurer_id"], task_id, "task", data["sealed_fields"], allowed))
         if "insurer_staff" in actor["roles"] and data["cancellation"] is not None:
             result.update(crypto.open(item["insurer_id"], task_id, "task_cancel", data["cancellation"], ("reason",)))

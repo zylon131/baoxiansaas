@@ -28,6 +28,8 @@ export type Task = {
   case_id?: string
   case_number?: string
   injured_id?: string
+  /** 伤员全名，不脱敏：保险公司任务列表与本人在途任务列表带出，其余角色不返回。 */
+  injured_name?: string
   investigator_org_id?: string
   hospital_id?: string
   assignee_id?: string

@@ -35,6 +35,7 @@ ACTION_LABELS = {
     "task.reassign": "转派调查员",
     "task.cancel": "取消调查任务",
     "task.read_sensitive": "读取任务敏感字段",
+    "task.list_names": "查看任务列表（含伤员姓名）",
     "task.submit": "提交调查报告",
     "task.resume": "驳回后继续调查",
     "task.approve": "审核认可并计费",
@@ -56,6 +57,17 @@ ACTION_LABELS = {
     "file.change_preview_grant": "变更主管查看报告授权",
     "audit.export": "导出安全审计记录",
 }
+
+# 列表类审计不对应单个对象：资源位记全零，对象名称按条数拼出。
+LIST_RESOURCE = UUID(int=0)
+LIST_ACTIONS = {"task.list_names": "任务列表"}
+
+
+def audit_target(row: dict) -> str:
+    """审计对象的显示名称：列表类审计显示“任务列表（N 条）”，其余用总览函数拼出的名称。"""
+    if row["action"] in LIST_ACTIONS and row["resource_id"] == LIST_RESOURCE:
+        return f"{LIST_ACTIONS[row['action']]}（{row['details'].get('count', 0)} 条）"
+    return row["resource_label"] or ""
 
 
 def client_ip(request: Request) -> str | None:

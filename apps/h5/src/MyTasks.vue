@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Button as VanButton, Empty as VanEmpty, Loading as VanLoading, Tag as VanTag, showToast } from 'vant'
 import ReportWorkflow from '../../shared/ReportWorkflow.vue'
 import { api, message } from '../../shared/api'
+import { watchWhileVisible } from '../../shared/poll'
 import { copyText, formatDateTime, shortTaskNumber, sortTasks, taskStatuses, taskTypes, type Hospital, type Task } from '../../shared/work'
 
 const emit = defineEmits<{ countChange: [count: number] }>()
@@ -17,6 +18,13 @@ const filter = ref<Filter>('all')
 // 刚提交的任务在列表里短暂高亮，提示它已转为待审核。
 const highlightId = ref('')
 let highlightTimer: number | undefined
+
+// 自动检查派单与状态变化：页面可见时每分钟读一次统计，数字有变化才静默刷新列表，不碰打开着的任务详情。
+// 检查失败在页面上标明，下一次成功后清除。
+type Stats = Record<'total' | 'pending_review' | 'pending_dispatch' | 'in_progress' | 'rework' | 'completed' | 'active' | 'overdue', number>
+const autoUpdateError = ref('')
+let previousStats: Stats | undefined
+let stopAutoUpdate: (() => void) | undefined
 
 const hospitalName = (id?: string) => hospitals.value.find(item => item.id === id)?.name ?? '待确认医院'
 const overdueCount = computed(() => tasks.value.filter(t => t.overdue).length)
@@ -77,7 +85,37 @@ async function onSubmitted() {
   document.querySelector('.mobile-task-card--highlight')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
 }
 
-onMounted(refresh)
+async function checkForUpdates() {
+  if (busy.value) return
+  try {
+    const summary = await api<Stats>('/api/work/tasks/stats')
+    if (!previousStats) {
+      previousStats = summary
+    } else if (JSON.stringify(summary) !== JSON.stringify(previousStats)) {
+      const seen = new Set(tasks.value.map(task => task.id))
+      const [taskList, hospitalList] = await Promise.all([
+        api<Task[]>('/api/work/tasks?mine=true'),
+        api<Hospital[]>('/api/work/hospitals'),
+      ])
+      tasks.value = taskList
+      hospitals.value = hospitalList
+      emit('countChange', taskList.length)
+      const added = taskList.filter(task => !seen.has(task.id)).length
+      if (added) showToast(`新派给您 ${added} 个调查任务`)
+      else if (summary.rework > previousStats.rework) showToast('有任务被驳回，需要重新调查')
+      previousStats = summary
+    }
+    autoUpdateError.value = ''
+  } catch {
+    autoUpdateError.value = '自动更新暂不可用，稍后会重试'
+  }
+}
+
+onMounted(() => {
+  void refresh()
+  stopAutoUpdate = watchWhileVisible(() => void checkForUpdates())
+})
+onBeforeUnmount(() => stopAutoUpdate?.())
 </script>
 
 <template>
@@ -147,6 +185,7 @@ onMounted(refresh)
           <div class="muted" style="font-size: 12px; margin-top: 2px;">
             {{ overdueCount > 0 ? `其中 ${overdueCount} 单已超期，已排在最前` : '点击任务卡片进入现场报告上传' }}
           </div>
+          <div v-if="autoUpdateError" class="text-danger" style="font-size: 12px; margin-top: 2px;" role="status">{{ autoUpdateError }}</div>
         </div>
         <VanButton plain :loading="busy" @click="refresh">刷新</VanButton>
       </div>
@@ -187,6 +226,9 @@ onMounted(refresh)
             <span class="status-pill" :data-status="task.status">{{ taskStatuses[task.status] }}</span>
           </div>
 
+          <!-- 伤员全名：列表里都是派给本人的在途任务，直接显示，便于同一家医院的多单分辨。 -->
+          <div v-if="task.injured_name" class="mobile-task-person">伤员：{{ task.injured_name }}</div>
+
           <div class="mobile-task-meta">
             <VanTag type="primary" plain>{{ taskTypes[task.task_type] }}</VanTag>
             <span class="tabular" :class="task.overdue ? 'text-danger' : ''">
@@ -212,6 +254,9 @@ onMounted(refresh)
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 14px 16px; border-radius: 12px; margin-bottom: 12px;
   background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-sm);
+}
+.mobile-task-person {
+  margin-top: 4px; font-size: 14px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .mobile-task-card--highlight {
   border-color: var(--primary);
