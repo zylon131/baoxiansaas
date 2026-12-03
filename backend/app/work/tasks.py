@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from typing import Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import AwareDatetime, Field
 
 from app.db import execute, many, one
@@ -66,6 +66,35 @@ def limited_view(item: dict, roles: list[str]) -> dict:
     return view
 
 
+PAGE = 100
+ACTIVE_STATUSES = ("draft", "pending_dispatch", "in_progress", "rework")
+TERMINAL_SQL = "('" + "', '".join(sorted(TERMINAL)) + "')"
+ACTIVE_SQL = "('" + "', '".join(ACTIVE_STATUSES) + "')"
+View = Literal["focus", "active", "done", "overdue"]
+
+
+def view_clause(view: View, roles: list[str]) -> str:
+    """KPI 卡片对应的服务端筛选，口径与界面角色优先级一致：保险公司 > 调查主管 > 平台。"""
+    if view == "overdue":
+        return f"t.status NOT IN {TERMINAL_SQL} AND t.due_at < now()"
+    insurer, supervisor = "insurer_staff" in roles, "supervisor" in roles and "platform_admin" not in roles
+    if view == "focus":
+        if insurer:
+            return "t.status = 'pending_review'"
+        if supervisor:
+            return "t.status = 'pending_dispatch'"
+        return f"t.status NOT IN {TERMINAL_SQL}"
+    if view == "active":
+        if insurer:
+            return f"t.status IN {ACTIVE_SQL}"
+        if supervisor:
+            return "t.status = 'in_progress'"
+        return f"t.status NOT IN {TERMINAL_SQL}"
+    if supervisor:
+        return "t.status = 'rework'"
+    return "t.status = 'completed'"
+
+
 def locked_task(db, task_id):
     item = one(db, """SELECT id, task_number, insurer_id, case_id, injured_id, hospital_id,
                              investigator_org_id, assignee_id, task_type, status, due_at, published_at
@@ -95,9 +124,13 @@ def protected_draft(db, actor, request, task_id, payload):
                                           payload.model_dump(include=set(TASK_FIELDS))))
 
 
+LIST_FROM = """FROM work.tasks t LEFT JOIN work.cases c ON c.id = t.case_id"""
+
+
 @router.get("")
-def tasks(transaction: ActorTransaction, number: str | None = None, status: TaskStatus | None = None,
-          mine: bool = False):
+def tasks(transaction: ActorTransaction, response: Response, number: str | None = None,
+          status: TaskStatus | None = None, mine: bool = False, view: View | None = None,
+          case_id: UUID | None = None, offset: int = Query(0, ge=0)):
     db, actor = transaction
     require(actor, *READ)
     filters, params = [], {}
@@ -111,13 +144,40 @@ def tasks(transaction: ActorTransaction, number: str | None = None, status: Task
     if status:
         filters.append("t.status = :status")
         params["status"] = status
+    if view:
+        filters.append(view_clause(view, actor["roles"]))
+    if case_id:
+        require(actor, "insurer_staff")
+        filters.append("t.case_id = :case")
+        params["case"] = case_id
     where = "WHERE " + " AND ".join(filters) if filters else ""
+    # 列表分页，总数放在响应头，接口仍返回数组以兼容 H5 等既有调用方。
+    response.headers["X-Total-Count"] = str(
+        execute(db, f"SELECT count(*) {LIST_FROM} {where}", **params).scalar_one()
+    )
     summary_cols = ", ".join(f"t.{col}" for col in SUMMARY.split(", "))
     rows = many(db, f"""SELECT {summary_cols}, t.case_id, t.injured_id, t.hospital_id, t.investigator_org_id,
                                t.assignee_id, c.case_number
-                       FROM work.tasks t LEFT JOIN work.cases c ON c.id = t.case_id
-                       {where} ORDER BY t.created_at DESC, t.id LIMIT 100""", **params)
+                       {LIST_FROM}
+                       {where} ORDER BY t.created_at DESC, t.id LIMIT {PAGE} OFFSET :offset""",
+                offset=offset, **params)
     return [limited_view(item, actor["roles"]) for item in rows]
+
+
+@router.get("/stats")
+def task_stats(transaction: ActorTransaction):
+    """KPI 卡片的口径：不随列表搜索与筛选变化，行级安全保证只统计当前账号可见的任务。"""
+    db, actor = transaction
+    require(actor, *READ)
+    return one(db, f"""SELECT count(*) AS total,
+                             count(*) FILTER (WHERE status = 'pending_review') AS pending_review,
+                             count(*) FILTER (WHERE status = 'pending_dispatch') AS pending_dispatch,
+                             count(*) FILTER (WHERE status = 'in_progress') AS in_progress,
+                             count(*) FILTER (WHERE status = 'rework') AS rework,
+                             count(*) FILTER (WHERE status = 'completed') AS completed,
+                             count(*) FILTER (WHERE status IN {ACTIVE_SQL}) AS active,
+                             count(*) FILTER (WHERE status NOT IN {TERMINAL_SQL} AND due_at < now()) AS overdue
+                      FROM work.tasks t""")
 
 
 @router.get("/{task_id}")

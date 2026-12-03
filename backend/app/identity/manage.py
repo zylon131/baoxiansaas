@@ -1,7 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, SecretStr, field_validator
 
@@ -278,8 +278,12 @@ def change_partnership(
 
 
 @router.get("/audit")
-def audit_events(transaction: ActorTransaction):
+def audit_events(transaction: ActorTransaction, response: Response, offset: int = Query(0, ge=0)):
     db, actor = transaction
     require(actor, "security_auditor")
+    response.headers["X-Total-Count"] = str(
+        execute(db, "SELECT count(*) FROM identity.audit_events").scalar_one()
+    )
     return many(db, """SELECT id, actor_id, organization_id, resource_id, action, result, request_id,
-                   details, occurred_at FROM identity.audit_events ORDER BY occurred_at DESC, id LIMIT 100""")
+                   details, occurred_at FROM identity.audit_events
+                   ORDER BY occurred_at DESC, id LIMIT 100 OFFSET :offset""", offset=offset)

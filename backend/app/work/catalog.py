@@ -2,7 +2,7 @@ import json
 from datetime import date
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.db import execute, many, one
@@ -116,8 +116,14 @@ def active_partners(transaction: ActorTransaction):
 def investigators(transaction: ActorTransaction, hospital_id: UUID | None = None):
     db, actor = transaction
     require(actor, "supervisor")
+    # 已配置标准报酬的任务类型：缺少报酬的调查员无法被派单，界面据此置灰并说明去向。
     return many(
         db, """SELECT u.id, u.login,
+                   ARRAY_REMOVE(ARRAY[
+                     CASE WHEN work.investigator_rate(u.id, 'initial') IS NOT NULL THEN 'initial' END,
+                     CASE WHEN work.investigator_rate(u.id, 'follow_up') IS NOT NULL THEN 'follow_up' END,
+                     CASE WHEN work.investigator_rate(u.id, 'discharge') IS NOT NULL THEN 'discharge' END
+                   ], NULL) AS rated_types,
                    ARRAY(SELECT c.hospital_id FROM work.hospital_coverage c
                          WHERE c.investigator_id = u.id ORDER BY c.hospital_id) AS hospital_ids,
                    EXISTS (SELECT 1 FROM work.hospital_coverage c
@@ -161,7 +167,8 @@ def mask_person_name(name: str) -> str:
 
 
 @router.get("/cases")
-def cases(transaction: ActorTransaction, number: str | None = None):
+def cases(transaction: ActorTransaction, response: Response, number: str | None = None,
+          offset: int = Query(0, ge=0)):
     db, actor = transaction
     require(actor, "insurer_staff")
     if number and number.strip():
@@ -170,10 +177,14 @@ def cases(transaction: ActorTransaction, number: str | None = None):
     else:
         params = {}
         condition = ""
+    response.headers["X-Total-Count"] = str(
+        execute(db, f"SELECT count(*) FROM work.cases c {condition}", **params).scalar_one()
+    )
     return many(db, f"""SELECT c.id, c.case_number, c.owner_id, c.accident_date, c.created_at,
                                (SELECT count(*) FROM work.injured i WHERE i.case_id = c.id) AS injured_count,
                                (SELECT count(*) FROM work.tasks t WHERE t.case_id = c.id) AS task_count
-                       FROM work.cases c {condition} ORDER BY c.created_at DESC, c.id LIMIT 100""", **params)
+                       FROM work.cases c {condition} ORDER BY c.created_at DESC, c.id
+                       LIMIT 100 OFFSET :offset""", offset=offset, **params)
 
 
 @router.post("/cases", status_code=201, dependencies=WRITE)

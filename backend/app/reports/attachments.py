@@ -2,7 +2,7 @@ import asyncio
 import hashlib
 import json
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from threading import BoundedSemaphore
 from typing import Literal
@@ -236,7 +236,8 @@ def deliver(task_id, version_id, file_id, part, page, request, transaction):
     try:
         data = service.read(row, service.key(row), part)
         if part == "preview":
-            viewed_at = f"{datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC"
+            # 水印时间与界面口径一致，使用北京时间。
+            viewed_at = f"{datetime.now(timezone(timedelta(hours=8))):%Y-%m-%d %H:%M} 北京时间"
             data = watermark(data, page, actor["login"], viewed_at)
             context["page"] = page
     finally:

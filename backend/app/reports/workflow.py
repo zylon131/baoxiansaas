@@ -93,6 +93,25 @@ def detail(task_id: UUID, version_id: UUID, request: Request, transaction: Actor
     return item
 
 
+def prefill_draft(db, request, actor, task):
+    """驳回重查后把上一版的获取情况与说明带入新草稿，调查员只需补充修改。"""
+    latest = one(db, """SELECT id, outcome, sealed_fields FROM reports.versions
+                        WHERE task_id = :task AND author_id = :actor ORDER BY version_no DESC LIMIT 1""",
+                task=task["id"], actor=actor["id"])
+    if latest is None:
+        return
+    crypto = fields(request)
+    opened = crypto.open(task["insurer_id"], latest["id"], "report", latest["sealed_fields"], ("description",))
+    envelope = crypto.seal(task["insurer_id"], task["id"], "report-draft-" + str(actor["id"]),
+                           {"description": opened.get("description", "")})
+    execute(db, """INSERT INTO reports.drafts (task_id, insurer_id, author_id, outcome, sealed_fields)
+                   VALUES (:task, :org, :actor, :outcome, CAST(:envelope AS jsonb))
+                   ON CONFLICT (task_id, author_id) DO UPDATE
+                   SET outcome = EXCLUDED.outcome, sealed_fields = EXCLUDED.sealed_fields""",
+            task=task["id"], org=task["insurer_id"], actor=actor["id"], outcome=latest["outcome"],
+            envelope=json.dumps(envelope))
+
+
 @router.post("/{task_id}/continue", dependencies=WRITE)
 def resume(task_id: UUID, request: Request, transaction: ActorTransaction):
     db, actor = transaction
@@ -104,6 +123,7 @@ def resume(task_id: UUID, request: Request, transaction: ActorTransaction):
         raise HTTPException(409, "只有待重新调查的任务可以继续调查。")
     execute(db, "UPDATE work.tasks SET status = 'in_progress' WHERE id = :id", id=task_id)
     history(db, actor, request, task_id, "resume", "rework", "in_progress")
+    prefill_draft(db, request, actor, task)
     return {"status": "in_progress"}
 
 
