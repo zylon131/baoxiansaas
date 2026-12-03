@@ -1,6 +1,6 @@
 # 项目文档总览
 
-**2026-12-02 · MVP 虚构数据体验已开放（已更新至演示级 UI 新版）。** 当前应用版本 `89b41cfddff8`。指定阿里云 ECS 从已授权的测试网络访问，平台侧（`demo-admin` 兼任运营管理员与财务）、保险侧（`demo-insurer`）与调查侧（`demo-supervisor`）各使用一个账号。新版本已完成全量 PC/H5 UI 升级、合作机构增改启停、分栏水印审核台、元口径对账导出及公网 HTTPS 实测，龙哥的整体体验及手机真机验证待完成。[测试指南](testing/MVP-USER-TEST.md) · [实测证据](testing/MVP-ECS-VERIFICATION.md)
+**2026-12-03 · MVP 虚构数据体验已开放（已更新至审计修复版）。** 当前应用版本 `f9a492a9d4ce`（分支 `audit-fixes-20261203`，尚未合并 `main`）。指定阿里云 ECS 从已授权的测试网络访问，平台侧（`demo-admin` 兼任运营管理员与财务）、保险侧（`demo-insurer`）与调查侧（`demo-supervisor`）各使用一个账号。2026-12-03 完成[交付审计](audit/2026-12-03-交付审计.md)：演示前必修 10 项中 9 项已修、1 项部分修复，上线门禁 6 项另立项；修复版已发布并完成公网 HTTPS 实测。龙哥的整体体验及手机真机验证待完成。[测试指南](testing/MVP-USER-TEST.md) · [实测证据](testing/MVP-ECS-VERIFICATION.md)
 
 ## 当前状态
 
@@ -34,5 +34,6 @@
 | W4 价格、费用和导出 | [W4 方案](proposals/W4-IMPLEMENTATION-PLAN.md) | [价格快照、费用范围和 CSV](testing/W4-acceptance.md) |
 | W5 集成与试点准备 | [W5 方案](proposals/W5-IMPLEMENTATION-PLAN.md) | [候选版整栈回归、本地恢复与待验门禁](testing/W5-acceptance.md) |
 | 演示界面与两侧测试 | [登录页和工作台](proposals/MVP-EXECUTIVE-UI-PLAN.md) · [保险侧与调查侧](proposals/MVP-TWO-SIDES-PLAN.md) | [当前两侧闭环与历史发布证据](testing/MVP-ECS-VERIFICATION.md) |
+| 交付审计与修复 | [交付审计报告](audit/2026-12-03-交付审计.md) · [审计修复实施方案](proposals/AUDIT-FIX-PLAN.md) | [本机回归、走查与 ECS 发布证据](testing/MVP-ECS-VERIFICATION.md) |
 
 开发启动与回归命令见 [README](../README.md)。实施、部署和变更经过见 [2026-12 开发日志](dev-logs/2026-12.md) · [2026-11 开发日志](dev-logs/2026-11.md)。

@@ -21,7 +21,7 @@
 5. `compose.demo.two-sides.yaml`
 6. `compose.demo.executive-ui.yaml`
 
-最后三份是对应发布生成的 ECS 镜像覆盖文件，当前构建由第六份指定演示级 UI/UX 新版的 `api` 与 `gateway`（`60de5387a551`），`seed` 维持前版未重建以保留既有虚构数据与账号状态。回退到上一版 `4d7e9c77e0da` 时，移除第六份覆盖文件并以前五份重建 `api` 与 `gateway` 即可。
+最后三份是对应发布生成的 ECS 镜像覆盖文件。第六份每次发布原地改写（旧文件归档在 `releases/<版本>/`），当前由它指定审计修复版 `f9a492a9d4ce` 的 `api` 与 `gateway`；`seed` 服务的镜像引用随覆盖文件更新，但已执行完退出的 `seed` 容器未重建，既有虚构数据与账号状态保持不变。回退到上一版 `24054ba79371` 时，把 `releases/f9a492a9d4ce/compose.demo.executive-ui.before.yaml` 恢复为第六份配置，再以前六份重建 `api` 与 `gateway`。
 
 ## 回退与收尾
 

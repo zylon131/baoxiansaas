@@ -2,7 +2,21 @@
 
 这里按版本记录实际执行的测试。当前操作见 [两侧体验指南](MVP-USER-TEST.md)，真实数据试点的待验项见 [W5 集成验收](W5-acceptance.md)。
 
-## 当前版本 · 平台权限收口与机构改名复测 · 2026-12-02
+## 当前版本 · 审计修复发布 · 2026-12-03
+
+- 版本 `f9a492a9d4ce`（分支 `audit-fixes-20261203`，未合并 `main`、未推送；`60ab5f6` 后端、`f9a492a` 前端）。本机便携 PostgreSQL 独立测试库 `pytest` 17 passed，PC/H5 类型检查、构建及 Python 编译通过；按模拟接口走查 PC 15 节、H5 6 节全部通过（1440×900、1366×768、390×844），截图与日志在本机 `.local/fix-20261203/`。逐项修复状态见 [交付审计报告](../audit/2026-12-03-交付审计.md)“处理结果”。
+- 发布前只读预检：ECS 实际运行 `24054ba79371`，可用内存 587 MiB、磁盘余 23 GB；上一节漏记了这次发布，下方已补记。
+- 发布包 `audit-fixes-f9a492a9d4ce.tar.gz`（606901 字节，SHA-256 `0eaafc724d03d56c5b3c8a0d99b3c501805971fbee068cbbb3da617018895f48`）校验后上传至 ECS `/opt/insurance-mvp-acceptance`。按既有做法离线增量构建 `api` 与 `gateway`（`nginx -t` 通过），原第六份覆盖文件归档为 `releases/f9a492a9d4ce/compose.demo.executive-ui.before.yaml` 后原地改写，仅重建这两个容器；无数据库迁移，`database`、`parser`、数据卷与既有账号未动。
+- 发布后两个容器 `BUILD_SHA` 均为 `f9a492a9d4ce` 且健康；ECS 侧健康接口、PC、H5 及静态资源 `index-D1WynJLk.js` / `index-CHCGLPqS.css` / `index-L7VBlea1.js` / `index-DJGPqUT3.css` 返回 200；`host-before.tsv` 与 `releases/f9a492a9d4ce/host-after.tsv` 逐行一致，`wenxue` 与 `shiguang-archived-20261127` 未受影响；发布后可用内存 614 MiB。
+- 本机经公网 HTTPS（测试 CA 校验证书链与主机名）只读冒烟：匿名访问统计接口返回 401；保险公司账号统计 total 5、in_progress 1、completed 4，`view=focus / done / active` 的 `X-Total-Count` 与统计一致，任务与案件列表带总数响应头；调查主管账号的调查员名录带 `rated_types`；`demo-admin` 的在途与超期口径与列表一致，且任务列表不含医院字段。`demo-admin` 没有安全审计角色，审计列表接口未能在 ECS 复核（本机 pytest 已覆盖）。
+- 全链路冒烟走通：保险公司建案发单 → 主管按已配报酬自领 → 上传两页样本 → 提交 → 保险侧驳回并填写原因 → 调查侧读到原因 → 继续调查后草稿带入上一版说明 → 沿用附件提交第 2 版 → 水印预览 → 认可完成 → 平台财务口径 120 / 70 / 50 元。本轮在测试环境留下两条 `SYNTH-AUDIT-*` 虚构案件（第一次运行在财务账号停用处中断后改用 `demo-admin` 重跑）。
+- 回退方式：把 `releases/f9a492a9d4ce/compose.demo.executive-ui.before.yaml` 恢复为 `compose.demo.executive-ui.yaml`，以前六份配置 `up -d --no-deps --no-build --pull never --wait api gateway`。
+
+## 历史验证 · 演示图标与提交提示（补记）· 2026-12-02
+
+- 版本 `24054ba79371`。2026-12-03 发布前预检时从 ECS 观察到：`releases/24054ba79371/` 与同名发布包的修改时间为 12-02 18:11–18:12，`api`、`gateway` 以该镜像运行 19 小时且健康，`host-after.tsv` 存在。当时的本地检查未留记录，此处只记观察到的事实。
+
+## 历史验证 · 平台权限收口与机构改名复测 · 2026-12-02
 
 - 版本 `89b41cfddff8`。PC/H5 类型检查、构建及 Python 编译通过。发布包 `executive-ui-89b41cfddff8.tar.gz`（SHA-256 `142efff89d3d3f75b7a2c39be1803c6cec39c14a4295e2a059ee9635b6e547a4`）经校验后更新至 ECS `insurance-mvp-ecs-test`。
 - 执行 `demo.two_sided` 后查库核实：`demo-admin` 已启用且角色为 `{finance, platform_admin}`，`demo-insurer`（`{insurer_staff}`）与 `demo-supervisor`（`{investigator, supervisor}`）保持启用，`demo-finance` 与 `demo-investigator` 保持暂停。
