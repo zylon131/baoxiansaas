@@ -95,7 +95,7 @@ const navGroups = computed<NavGroup[]>(() => {
   if (isAdmin.value || userRoles.includes('insurer_staff') || userRoles.includes('supervisor') || userRoles.includes('finance')) {
     financeItems.push('fees')
   }
-  if (isAdmin.value) {
+  if (isAdmin.value || userRoles.includes('supervisor')) {
     financeItems.push('prices')
   }
   if (isAdmin.value) governanceItems.push('organizations', 'partnerships')
@@ -109,6 +109,8 @@ const navGroups = computed<NavGroup[]>(() => {
   ].filter(g => g.items.length > 0)
 })
 const allowedPages = computed(() => new Set(navGroups.value.flatMap(group => group.items)))
+// 调查公司主管只能维护本公司调查员的报酬，菜单名与之对应。
+const navLabel = (tab: Page) => tab === 'prices' && !isAdmin.value ? '调查员报酬' : pageLabels[tab]
 
 const auditLabels = computed<Record<string, string>>(() =>
   Object.fromEntries(auditActions.value.map(item => [item.action, item.label])))
@@ -472,7 +474,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <span class="topbar-divider" aria-hidden="true"></span>
-          <span class="topbar-module">{{ pageLabels[page] }}</span>
+          <span class="topbar-module">{{ navLabel(page) }}</span>
         </div>
 
         <div class="topbar-right">
@@ -512,7 +514,7 @@ onBeforeUnmount(() => {
                   <svg v-else-if="tab === 'partnerships'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m11 17 2 2a1 1 0 1 0 3-3"/><path d="m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4"/><path d="m21 3 1 11h-2"/><path d="M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3"/><path d="M3 4h8"/></svg>
                   <svg v-else-if="tab === 'users'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                   <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
-                  <span>{{ pageLabels[tab] }}</span>
+                  <span>{{ navLabel(tab) }}</span>
                 </span>
                 <span v-if="tab === 'work' && pendingWorkCount > 0" class="sidebar-badge">{{ pendingWorkCount }}</span>
               </button>
@@ -539,14 +541,14 @@ onBeforeUnmount(() => {
           @update:area="onWorkAreaChange"
           @navigate="onTaskNavigate"
         />
-        <PriceWorkspace v-else-if="page === 'prices'" :key="sessionEpoch" />
+        <PriceWorkspace v-else-if="page === 'prices'" :key="sessionEpoch" :actor="actor" />
         <FeeWorkspace v-else-if="page === 'fees'" :key="sessionEpoch" :actor="actor" />
 
         <!-- Organizations / Users / Partnerships / Audit -->
         <div v-else>
           <div class="page-header">
             <div>
-              <h2>{{ pageLabels[page] }}</h2>
+              <h2>{{ navLabel(page) }}</h2>
               <p v-if="page === 'organizations'">查看当前权限可见的机构信息；平台管理员可新建并启停合作机构。</p>
               <p v-else-if="page === 'users'">按角色与机构授权；停用账号后立即失效。</p>
               <p v-else-if="page === 'partnerships'">仅存在有效合作关系的保险公司与调查公司之间可互相委托调查任务。</p>

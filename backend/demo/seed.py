@@ -16,11 +16,28 @@ ORGS = {
 ACCOUNTS = {
     "admin": ("platform", "platform_admin"),
     "finance": ("platform", "finance"),
+    "auditor": ("platform", "security_auditor"),
     "insurer": ("insurer", "insurer_staff"),
     "supervisor": ("team", "supervisor"),
     "investigator": ("team", "investigator"),
 }
 TYPES = ("initial", "follow_up", "discharge")
+# 没有验证器就登录不了的演示账号：种子必须由部署环境提供。
+MFA_REQUIRED = {"auditor"}
+
+
+def create_account(db, cipher, organization, kind, account, role, password, totp_seed=None):
+    """建一个演示账号并返回用户编号：登录名为 demo-<账号名>，口令散列入库，验证器种子（如有）加密保存。"""
+    context = {"org": organization, "kind": kind, "login": "demo-" + account}
+    user = one(db, """INSERT INTO identity.users (organization_id, organization_kind, login)
+                      VALUES (:org, :kind, :login) RETURNING id""", **context)["id"]
+    execute(db, """INSERT INTO identity.user_roles (organization_id, organization_kind, user_id, role)
+                   VALUES (:org, :kind, :user, :role)""", user=user, role=role, **context)
+    execute(db, """INSERT INTO auth.credentials (user_id, password_hash, totp_seed_ciphertext)
+                   VALUES (:user, :digest, :totp)""",
+            user=user, digest=PASSWORDS.hash(password),
+            totp=cipher.encrypt(totp_seed.encode("ascii")) if totp_seed else None)
+    return user
 
 
 def seed():
@@ -38,18 +55,11 @@ def seed():
                                  kind=kind, name=name)["id"]
         accounts = {}
         for account, (org, role) in ACCOUNTS.items():
-            context = {"org": directory[org], "kind": ORGS[org][0], "login": "demo-" + account}
-            user = one(db, """INSERT INTO identity.users (organization_id, organization_kind, login)
-                              VALUES (:org, :kind, :login) RETURNING id""", **context)["id"]
-            execute(db, """INSERT INTO identity.user_roles (organization_id, organization_kind, user_id, role)
-                           VALUES (:org, :kind, :user, :role)""", user=user, role=role, **context)
-            password = os.environ["DEMO_" + account.upper() + "_PASSWORD"]
-            seed_value = os.getenv("DEMO_" + account.upper() + "_TOTP")
-            seed_ciphertext = cipher.encrypt(seed_value.encode("ascii")) if seed_value else None
-            execute(db, """INSERT INTO auth.credentials (user_id, password_hash, totp_seed_ciphertext)
-                           VALUES (:user, :digest, :totp)""",
-                    user=user, digest=PASSWORDS.hash(password), totp=seed_ciphertext)
-            accounts[account] = user
+            totp_name = "DEMO_" + account.upper() + "_TOTP"
+            accounts[account] = create_account(
+                db, cipher, directory[org], ORGS[org][0], account, role,
+                os.environ["DEMO_" + account.upper() + "_PASSWORD"],
+                os.environ[totp_name] if account in MFA_REQUIRED else os.getenv(totp_name))
         insurer, team = directory["insurer"], directory["team"]
         execute(db, "INSERT INTO identity.partnerships (insurer_id, investigator_id) VALUES (:insurer, :team)",
                 insurer=insurer, team=team)

@@ -21,9 +21,13 @@ class PriceForm(Trimmed):
 @router.get("")
 def prices(transaction: ActorTransaction):
     db, actor = transaction
-    require(actor, "platform_admin")
+    require(actor, "platform_admin", "supervisor")
+    investigators = many(db, "SELECT investigator_id, task_type, cents FROM work.investigator_rates")
+    if "platform_admin" not in actor["roles"]:
+        # 调查公司主管只看本公司调查员的报酬（行级安全已限定为本机构）；委托价与服务价由平台制定。
+        return {"organizations": [], "investigators": investigators}
     return {"organizations": many(db, "SELECT organization_id, task_type, cents FROM work.organization_prices"),
-            "investigators": many(db, "SELECT investigator_id, task_type, cents FROM work.investigator_rates")}
+            "investigators": investigators}
 
 
 @router.put("/organizations/{organization_id}/{task_type}", dependencies=WRITE, status_code=204)
@@ -50,12 +54,15 @@ def organization_price(organization_id: UUID, task_type: TaskType, payload: Pric
 def investigator_rate(user_id: UUID, task_type: TaskType, payload: PriceForm, request: Request,
                       transaction: ActorTransaction):
     db, actor = transaction
-    require(actor, "platform_admin")
+    require(actor, "platform_admin", "supervisor")
+    # 调查公司主管只能维护本公司调查员的报酬；平台管理员不限机构。
+    platform = "platform_admin" in actor["roles"]
     user = one(db, """SELECT u.organization_id FROM identity.users u
                      JOIN identity.organizations o ON o.id = u.organization_id AND o.active
-                     WHERE u.id = :id AND u.active AND EXISTS (
+                     WHERE u.id = :id AND u.active AND (:platform OR u.organization_id = :org)
+                       AND EXISTS (
                          SELECT 1 FROM identity.user_roles r WHERE r.user_id = u.id AND r.role = 'investigator'
-                     ) FOR UPDATE OF u""", id=user_id)
+                     ) FOR UPDATE OF u""", id=user_id, platform=platform, org=actor["organization_id"])
     if user is None:
         raise absent("调查员")
     previous = one(db, """SELECT cents FROM work.investigator_rates

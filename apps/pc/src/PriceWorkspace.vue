@@ -14,10 +14,14 @@ type Prices = {
   investigators: { investigator_id: string, task_type: TaskType, cents: number }[]
 }
 
+const props = defineProps<{ actor: Actor }>()
+// 平台管理员维护全部价格；调查公司主管只能维护本公司调查员的报酬，看不到委托价与服务价。
+const managesOrganizations = computed(() => props.actor.roles.includes('platform_admin'))
+
 const organizations = ref<Org[]>([])
 const users = ref<User[]>([])
 const prices = ref<Prices>()
-const tab = ref<'organizations' | 'investigators'>('organizations')
+const tab = ref<'organizations' | 'investigators'>(managesOrganizations.value ? 'organizations' : 'investigators')
 const busy = ref(false)
 const error = ref('')
 
@@ -111,7 +115,7 @@ async function save() {
     })
     prices.value = await api<Prices>('/api/billing/prices')
     dialogOpen.value = false
-    ElMessage.success(`已保存「${editSubjectName.value}」${taskTypes[editCategory.value]}标准价：${formatYuan(yuanToCents(editYuan.value))}`)
+    ElMessage.success(`已保存「${editSubjectName.value}」${taskTypes[editCategory.value]}标准${editScope.value === 'organizations' ? '价' : '报酬'}：${formatYuan(yuanToCents(editYuan.value))}`)
   } catch (err) {
     ElMessage.error(message(err))
   } finally {
@@ -126,10 +130,11 @@ onMounted(load)
   <div>
     <div class="page-header">
       <div>
-        <h2>标准价格矩阵</h2>
-        <p>统一按人民币“元”维护机构委托价、调查服务价与调查员标准报酬；新价格仅对之后新发、新派的任务生效，不影响已发布任务的价格。</p>
+        <h2>{{ managesOrganizations ? '标准价格矩阵' : '调查员报酬' }}</h2>
+        <p v-if="managesOrganizations">统一按人民币“元”维护机构委托价、调查服务价与调查员标准报酬；新价格仅对之后新发、新派的任务生效，不影响已发布任务的价格。</p>
+        <p v-else>维护本公司调查员各调查类型的标准报酬，派单时按此标准计入调查员报酬；新报酬仅对之后新发、新派的任务生效。委托价与服务价由平台统一制定。</p>
       </div>
-      <div class="chip-row">
+      <div v-if="managesOrganizations" class="chip-row">
         <button type="button" class="quick-chip" :class="{ 'quick-chip--active': tab === 'organizations' }" @click="tab = 'organizations'">
           机构委托价 / 服务价（{{ orgRows.length }}）
         </button>
@@ -190,7 +195,7 @@ onMounted(load)
         <ElTableColumn prop="name" label="调查员账号" min-width="170">
           <template #default="{ row }"><strong class="mono">{{ row.name }}</strong></template>
         </ElTableColumn>
-        <ElTableColumn prop="orgName" label="所属调查机构" min-width="180" />
+        <ElTableColumn v-if="managesOrganizations" prop="orgName" label="所属调查机构" min-width="180" />
         <ElTableColumn label="首次调查" align="right" width="130">
           <template #default="{ row }">
             <span class="tabular" :class="row.initial === undefined ? 'muted' : ''">{{ row.initial !== undefined ? formatYuan(row.initial) : '未配置' }}</span>
@@ -215,14 +220,14 @@ onMounted(load)
       <ElEmpty v-else description="暂无有效调查员账号" />
     </section>
 
-    <ElDialog v-model="dialogOpen" :title="`配置标准价格 · ${editSubjectName}`" width="480px" destroy-on-close>
+    <ElDialog v-model="dialogOpen" :title="(editScope === 'organizations' ? '配置标准价格 · ' : '配置调查员报酬 · ') + editSubjectName" width="480px" destroy-on-close>
       <ElForm label-position="top" @submit.prevent="save">
         <ElFormItem label="调查类型">
           <ElSelect v-model="editCategory" style="width: 100%;" @change="syncCurrentAmount">
             <ElOption v-for="(label, key) in taskTypes" :key="key" :label="label" :value="key" />
           </ElSelect>
         </ElFormItem>
-        <ElFormItem label="标准金额（人民币 · 元）" required>
+        <ElFormItem :label="editScope === 'organizations' ? '标准金额（人民币 · 元）' : '标准报酬（人民币 · 元）'" required>
           <ElInputNumber
             v-model="editYuan"
             :min="0"
@@ -235,12 +240,12 @@ onMounted(load)
           <div class="muted" style="font-size: 12px; margin-top: 4px;">系统底层按整数分精确落库，页面与对账导出统一展示为元。</div>
         </ElFormItem>
         <ElFormItem label="调价原因（将记入不可篡改审计日志）" required>
-          <ElInput v-model="editReason" type="textarea" :rows="3" maxlength="500" placeholder="例如：2026 年度合同框架协议标准价" />
+          <ElInput v-model="editReason" type="textarea" :rows="3" maxlength="500" :placeholder="editScope === 'organizations' ? '例如：2026 年度合同框架协议标准价' : '例如：资深调查员处理复杂案件的标准报酬'" />
         </ElFormItem>
       </ElForm>
       <template #footer>
         <ElButton @click="dialogOpen = false">取消</ElButton>
-        <ElButton type="primary" :loading="busy" @click="save">保存标准价格</ElButton>
+        <ElButton type="primary" :loading="busy" @click="save">{{ editScope === 'organizations' ? '保存标准价格' : '保存报酬' }}</ElButton>
       </template>
     </ElDialog>
   </div>

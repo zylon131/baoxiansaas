@@ -1116,7 +1116,7 @@ onMounted(() => void run(async () => {
             <ElButton type="primary" :loading="busy" :disabled="selfDispatch && !isRated(roster[0])" @click="dispatchCurrentTask">{{ dispatchLabel }}</ElButton>
           </div>
           <p v-if="hasUnratedMember" class="field-hint">
-            标注「未配置该类型报酬」的调查员暂不能接本类任务，需平台运营在「标准价格矩阵」为其配置报酬。
+            标注「未配置该类型报酬」的调查员暂不能接本类任务，请先在左侧「调查员报酬」中为其配置后再派单。
           </p>
         </div>
 
