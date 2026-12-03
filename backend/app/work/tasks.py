@@ -166,7 +166,11 @@ def tasks(transaction: ActorTransaction, response: Response, number: str | None 
 
 @router.get("/stats")
 def task_stats(transaction: ActorTransaction):
-    """KPI 卡片的口径：不随列表搜索与筛选变化，行级安全保证只统计当前账号可见的任务。"""
+    """KPI 卡片的口径：不随列表搜索与筛选变化，行级安全保证只统计当前账号可见的任务。
+
+    active 为全部未终结任务（含待审核）；保险公司“在途 / 草稿”卡片显示 active 减去待审核，
+    与 view=active 的筛选条件 ACTIVE_STATUSES 对应。
+    """
     db, actor = transaction
     require(actor, *READ)
     return one(db, f"""SELECT count(*) AS total,
@@ -175,7 +179,7 @@ def task_stats(transaction: ActorTransaction):
                              count(*) FILTER (WHERE status = 'in_progress') AS in_progress,
                              count(*) FILTER (WHERE status = 'rework') AS rework,
                              count(*) FILTER (WHERE status = 'completed') AS completed,
-                             count(*) FILTER (WHERE status IN {ACTIVE_SQL}) AS active,
+                             count(*) FILTER (WHERE status NOT IN {TERMINAL_SQL}) AS active,
                              count(*) FILTER (WHERE status NOT IN {TERMINAL_SQL} AND due_at < now()) AS overdue
                       FROM work.tasks t""")
 

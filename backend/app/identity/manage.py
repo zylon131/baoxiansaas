@@ -278,12 +278,14 @@ def change_partnership(
 
 
 @router.get("/audit")
-def audit_events(transaction: ActorTransaction, response: Response, offset: int = Query(0, ge=0)):
+def audit_events(transaction: ActorTransaction, response: Response,
+                 result: Literal["success", "denied"] | None = None, offset: int = Query(0, ge=0)):
     db, actor = transaction
     require(actor, "security_auditor")
+    where, params = ("WHERE result = :result", {"result": result}) if result else ("", {})
     response.headers["X-Total-Count"] = str(
-        execute(db, "SELECT count(*) FROM identity.audit_events").scalar_one()
+        execute(db, f"SELECT count(*) FROM identity.audit_events {where}", **params).scalar_one()
     )
-    return many(db, """SELECT id, actor_id, organization_id, resource_id, action, result, request_id,
-                   details, occurred_at FROM identity.audit_events
-                   ORDER BY occurred_at DESC, id LIMIT 100 OFFSET :offset""", offset=offset)
+    return many(db, f"""SELECT id, actor_id, organization_id, resource_id, action, result, request_id,
+                   details, occurred_at FROM identity.audit_events {where}
+                   ORDER BY occurred_at DESC, id LIMIT 100 OFFSET :offset""", offset=offset, **params)

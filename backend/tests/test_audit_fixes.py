@@ -117,3 +117,24 @@ def test_rework_resume_prefills_draft_and_allows_reused_files(installation, clie
                    {"outcome": "all", "description": "虚构首版说明（补充）", "attachment_ids": [attachment]})
     assert second.status_code == 201 and second.json()["version_no"] == 2
     assert worker.get(route + "/versions/" + second.json()["id"]).json()["attachments"][0]["id"] == attachment
+
+    # KPI 口径：待审核属于未终结任务，统计数必须与点击卡片后的列表总数一致。
+    stats = worker.get("/api/work/tasks/stats").json()
+    active = worker.get("/api/work/tasks", params={"view": "active"})
+    assert stats["active"] == int(active.headers["X-Total-Count"])
+    assert any(item["status"] == "pending_review" for item in active.json())
+
+
+def test_audit_list_paging_and_result_filter(installation, clients):
+    audit = clients["audit"]
+    everything = audit.get("/api/identity/audit")
+    total = int(everything.headers["X-Total-Count"])
+    assert len(everything.json()) == min(total, 100)
+    assert audit.get("/api/identity/audit", params={"offset": -1}).status_code == 422
+    assert audit.get("/api/identity/audit", params={"result": "other"}).status_code == 422
+    counts = {}
+    for result in ("success", "denied"):
+        response = audit.get("/api/identity/audit", params={"result": result})
+        counts[result] = int(response.headers["X-Total-Count"])
+        assert all(item["result"] == result for item in response.json())
+    assert sum(counts.values()) == total
