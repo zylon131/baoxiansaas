@@ -15,7 +15,7 @@
 
 ## 历史验证 · 审计修复第二轮（首次带数据库迁移）· 2026-12-03
 
-- 版本 `1d0cf976e1d0`（`main`，由 `audit-fixes-20261203` 快进合并；`af8b840` 后端、`1d0cf97` 前端；未推送）。本机便携 PostgreSQL 独立测试库 `pytest` 22 passed，迁移 `0007`、`0008` 做过降级再升级的往返验证；前端 `npm test` 13 passed，PC/H5 类型检查、构建通过。模拟接口加上与网关相同的内容安全策略后走查：第二轮 PC 19 节、H5 3 节，第一轮回归 PC 17 节、H5 6 节，全部通过，无脚本错误、无安全策略违规；截图与日志在本机 `.local/fix-20261203/`。逐项状态见 [交付审计报告](../audit/2026-12-03-交付审计.md)“处理结果”，方案与遗留事项见 [修复实施方案第 8 节](../proposals/AUDIT-FIX-PLAN.md)。
+- 版本 `1d0cf976e1d0`（`main`，由 `audit-fixes-20261203` 快进合并；`af8b840` 后端、`1d0cf97` 前端；当时未推送）。本机便携 PostgreSQL 独立测试库 `pytest` 22 passed，迁移 `0007`、`0008` 做过降级再升级的往返验证；前端 `npm test` 13 passed，PC/H5 类型检查、构建通过。模拟接口加上与网关相同的内容安全策略后走查：第二轮 PC 19 节、H5 3 节，第一轮回归 PC 17 节、H5 6 节，全部通过，无脚本错误、无安全策略违规；截图与日志在本机 `.local/fix-20261203/`。逐项状态见 [交付审计报告](../audit/2026-12-03-交付审计.md)“处理结果”，方案与遗留事项见 [修复实施方案第 8 节](../proposals/AUDIT-FIX-PLAN.md)。
 - 发布前只读预检：ECS 运行 `f9a492a9d4ce`，库版本 `0006_report_grants`，可用内存 608 MiB、磁盘余 23 GB；`migrate`、`seed`、`parser` 仍用基础镜像；网关配置打在镜像内（容器监听 8443），只挂载证书与演示样本目录。
 - 备份：迁移前用 `pg_dump` 把测试库导出到 `releases/1d0cf976e1d0/db-before.sql`（3546 行、28 张表，仅宿主机可读，未下载）。
 - 发布包 `audit-fixes-1d0cf976e1d0.tar.gz`（630830 字节，SHA-256 `1637af55f50013e3b49df7a58cde84668f583dc8935cc1e4c4f41a2f9db76303`）校验后上传。`api` 镜像在原有两层之上补入 `backend/migrations`；镜像内 `compileall` 与导入检查、`nginx -t` 通过。原第六份覆盖文件归档为 `releases/1d0cf976e1d0/compose.demo.executive-ui.before.yaml` 后原地改写，新文件把 `gateway`、`api`、`seed`、`migrate` 都指向新镜像。
