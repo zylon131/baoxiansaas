@@ -21,9 +21,11 @@
 5. `compose.demo.two-sides.yaml`
 6. `compose.demo.executive-ui.yaml`
 
-最后三份是对应发布生成的 ECS 镜像覆盖文件。第六份每次发布原地改写（旧文件归档在 `releases/<版本>/`），当前由它指定审计修复第二轮版 `1d0cf976e1d0` 的 `gateway`、`api`、`seed` 与 `migrate`；已执行完退出的 `seed`、`migrate` 容器未重建，既有虚构数据与账号状态保持不变。本轮首次带数据库迁移：库已升到 `0008_current_reward`，迁移前的库备份在 `releases/1d0cf976e1d0/db-before.sql`。
+最后三份是对应发布生成的 ECS 镜像覆盖文件。第六份每次发布原地改写（旧文件归档在 `releases/<版本>/`），当前由它指定第三轮版 `c437251fbbd5` 的 `gateway`、`api`、`seed` 与 `migrate`；已执行完退出的 `seed`、`migrate` 容器未重建，既有虚构数据与账号状态保持不变。数据库已升到 `0009_company_rates`（`0007`–`0009` 只新增可空列、函数并放开一条行级策略），每次迁移前的库备份在对应版本目录的 `db-before*.sql`。
 
-回退到上一版 `f9a492a9d4ce` 时，把 `releases/1d0cf976e1d0/compose.demo.executive-ui.before.yaml` 恢复为第六份配置，再以前六份重建 `api` 与 `gateway`；库不需要回退，`0007`、`0008` 只新增可空列与函数，旧代码不读取它们。
+当前演示账号四个：`demo-admin`（运营管理员兼财务）、`demo-auditor`（安全审计，第三轮新增，口令与验证器种子已写入部署 `.env` 与交接文件）、`demo-insurer`、`demo-supervisor`；独立的财务与调查员账号保持暂停。`compose.demo.yaml` 自第三轮起与仓库一致，`seed` 服务要求 `DEMO_AUDITOR_PASSWORD` 与 `DEMO_AUDITOR_TOTP` 两个环境变量。
+
+回退到上一版 `1d0cf976e1d0` 时，把 `releases/c437251fbbd5/compose.demo.executive-ui.before.yaml` 恢复为第六份配置、`releases/c437251fbbd5/compose.demo.yaml.before` 恢复为 `compose.demo.yaml`，再以前六份重建 `api` 与 `gateway`。库不需要回退：旧代码不读取新列与新函数，放开后的行级策略只对主管多放行本公司报酬，旧版本里主管没有报酬接口可用。
 
 ## 回退与收尾
 

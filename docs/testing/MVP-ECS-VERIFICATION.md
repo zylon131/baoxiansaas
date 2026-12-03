@@ -2,7 +2,18 @@
 
 这里按版本记录实际执行的测试。当前操作见 [两侧体验指南](MVP-USER-TEST.md)，真实数据试点的待验项见 [W5 集成验收](W5-acceptance.md)。
 
-## 当前版本 · 审计修复第二轮（首次带数据库迁移）· 2026-12-03
+## 当前版本 · 审计修复第三轮（价格维护权、审计演示账号）· 2026-12-03
+
+- 版本 `c437251fbbd5`（`main`；`c437251` 一个提交）。本机独立 PostgreSQL `pytest` 24 passed（原 22 + 新增 2），迁移 `0009` 做过降级再升级的往返验证；前端 `npm test` 13 passed，类型检查与构建通过；模拟接口走查（与网关相同的内容安全策略）：本轮 PC 6 节、第二轮回归 PC 19 节与 H5 3 节、第一轮回归 PC 17 节与 H5 6 节，全部通过，无脚本错误。背景与改动见 [修复实施方案第 9 节](../proposals/AUDIT-FIX-PLAN.md)。
+- 发布前只读预检：ECS 运行 `1d0cf976e1d0`，库版本 `0008_current_reward`，可用内存 596 MiB、磁盘余 23 GB；`.env` 键名列表与仓库本机镜像一致，`compose.demo.yaml` 与仓库上一版一致；演示账号 5 个，没有审计账号。
+- 发布包 `audit-fixes-c437251fbbd5.tar.gz`（632980 字节，SHA-256 `97cfb5df4df716242e84a7c3744e6fcca5a013987d0023321f4dfa7f0c0b1f06`）校验后上传。第一次执行在一个前置校验上中止，远端没有任何改动；修正后重跑。步骤：`pg_dump` 备份到 `releases/c437251fbbd5/db-before.sql`（3724 行、28 张表）→ 离线增量构建 `api` 与 `gateway`，镜像内 `compileall` 与导入检查、`nginx -t` 通过 → `.env` 追加 `DEMO_AUDITOR_LOGIN / PASSWORD / TOTP` 三个键（凭据片段留在 `releases/c437251fbbd5/demo-auditor.env`，仅宿主机可读）→ `compose.demo.yaml` 换成仓库版本（旧文件归档为 `releases/c437251fbbd5/compose.demo.yaml.before`）→ 原第六份覆盖文件归档为 `releases/c437251fbbd5/compose.demo.executive-ui.before.yaml` 后原地改写，`gateway`、`api`、`seed`、`migrate` 都指向新镜像 → 一次性 `migrate` 容器把库从 `0008` 升到 `0009_company_rates`（`work.investigator_rates` 的行级策略放开到本机构主管）→ 只重建 `api` 与 `gateway`。
+- 发布后两个容器 `BUILD_SHA` 均为 `c437251fbbd5`、健康、零重启；ECS 侧健康接口、PC、H5 与 11 个脚本和样式资源返回 200；策略核对通过；`host-before.tsv` 与 `releases/c437251fbbd5/host-after.tsv` 逐行一致，同机其他容器未受影响；发布后可用内存 605 MiB，接口日志零错误。
+- 演示账号：用一次性 `seed` 容器执行 `demo.two_sided` 补建 `demo-auditor`（平台机构、`security_auditor`、已登记验证器、启用）；其余账号角色与启停未变。
+- 本机经公网 HTTPS（测试 CA 校验证书链与主机名）冒烟，审计、主管、管理员各登录一次：审计账号读到 138 条记录，按结果、动作、操作者三种筛选结果正确，导出 CSV 138 行（带 BOM、十列），导出本身记了一条带来源的审计；主管只看到本公司 6 条报酬，把本人的出院调查报酬从 2100 改到 2200 再改回，保险公司读价格接口 403、主管改机构价格 403，管理员仍看到全部 6 条机构价格；全链路走通发单、自领、上传、驳回、读原因、沿用附件重提、水印预览、认可与计费（120 / 70 / 50 元）；审计里主管的两笔调价带来源，新建事件按任务编号显示。冒烟前两次各在一处断言上中断，原因是断言比实际数据窄，不是产品问题。
+- 测试数据清理：冒烟脚本留下的四种前缀案件共 9 条（`SYNTH-AUDIT-*` 5、`SYNTH-ECS-*` 1、`SYNTH-QA-*` 2、`TWO-SIDES-*` 1）在事务内连同 9 个伤员、9 个任务、55 条流转记录、12 个报告版本、8 个附件、12 条审核、8 条费用、1 条特殊调整一并删除；对应加密附件目录移入对象卷内 `archive-2026-12-03-smoke-cleanup/`。清理前备份为 `releases/c437251fbbd5/db-before-cleanup.sql`。库里只剩手工录入的 `123111`（1 个任务，调查中）；审计事件 155 条未动。清理中脚本曾把保险公司机构目录误当残留移入归档，已立即恢复，只保留 8 个附件目录在归档里。
+- 回退方式：把 `releases/c437251fbbd5/compose.demo.executive-ui.before.yaml` 恢复为第六份配置、`releases/c437251fbbd5/compose.demo.yaml.before` 恢复为 `compose.demo.yaml`，以前六份配置 `up -d --no-deps --no-build --pull never --wait api gateway`；库保持 `0009`，`.env` 里多出的三个键无害。
+
+## 历史验证 · 审计修复第二轮（首次带数据库迁移）· 2026-12-03
 
 - 版本 `1d0cf976e1d0`（`main`，由 `audit-fixes-20261203` 快进合并；`af8b840` 后端、`1d0cf97` 前端；未推送）。本机便携 PostgreSQL 独立测试库 `pytest` 22 passed，迁移 `0007`、`0008` 做过降级再升级的往返验证；前端 `npm test` 13 passed，PC/H5 类型检查、构建通过。模拟接口加上与网关相同的内容安全策略后走查：第二轮 PC 19 节、H5 3 节，第一轮回归 PC 17 节、H5 6 节，全部通过，无脚本错误、无安全策略违规；截图与日志在本机 `.local/fix-20261203/`。逐项状态见 [交付审计报告](../audit/2026-12-03-交付审计.md)“处理结果”，方案与遗留事项见 [修复实施方案第 8 节](../proposals/AUDIT-FIX-PLAN.md)。
 - 发布前只读预检：ECS 运行 `f9a492a9d4ce`，库版本 `0006_report_grants`，可用内存 608 MiB、磁盘余 23 GB；`migrate`、`seed`、`parser` 仍用基础镜像；网关配置打在镜像内（容器监听 8443），只挂载证书与演示样本目录。
