@@ -41,7 +41,7 @@ async function adjust() {
     <div class="card-head" style="margin-bottom: 8px;">
       <div>
         <h3>特殊派单报酬调整</h3>
-        <span class="card-head__meta">仅影响当前派单执行人结算，不影响机构标准价与历史快照</span>
+        <span class="card-head__meta">仅影响本次派单执行人的报酬，不改变标准价格</span>
       </div>
       <ElButton size="small" @click="open = !open">{{ open ? '收起' : '调整本次报酬' }}</ElButton>
     </div>

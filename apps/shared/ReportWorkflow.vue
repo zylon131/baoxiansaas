@@ -4,11 +4,13 @@ import { api, ApiError, message } from './api'
 import type { Task } from './work'
 
 const props = defineProps<{ task: Task }>()
-const emit = defineEmits<{ changed: [] }>()
+const emit = defineEmits<{ changed: [], submitted: [] }>()
 
 type Outcome = 'all' | 'partial' | 'unavailable'
 type Attachment = { id: string, media_type: string, byte_size: number, status: 'pending' | 'ready' | 'failed', failure?: string }
 type Draft = { outcome: Outcome, description: string, attachments: Attachment[], files_enabled: boolean, sample_url?: string | null }
+type Version = { id: string, version_no: number, outcome: Outcome, created_at: string, decision?: string }
+type PreviousFile = { id: string, media_type: string, byte_size: number, page_count: number }
 
 const outcome = ref<Outcome>('partial')
 const description = ref('')
@@ -23,6 +25,10 @@ const busy = ref(false)
 const dragging = ref(false)
 const progress = ref<number>()
 const uploadingLabel = ref('')
+const rejection = ref<{ reason: string, version_no: number }>()
+// 驳回重查后可以勾选沿用上一版附件，不必重新上传。
+const previousFiles = ref<PreviousFile[]>([])
+const keptFiles = ref<string[]>([])
 
 const pending = computed(() => files.value.some(file => file.status === 'pending'))
 const hasFailed = computed(() => files.value.some(file => file.status === 'failed'))
@@ -32,7 +38,7 @@ const submitHint = computed(() => {
   if (pending.value) return '等待附件校验完成…'
   if (hasFailed.value) return '请先移除校验未通过的附件'
   if (!description.value.trim()) return '请填写现场调查说明'
-  if (needsAttachment.value && readyCount.value === 0) return '“全部/部分取得”需先上传至少 1 份可提交附件'
+  if (needsAttachment.value && readyCount.value === 0 && keptFiles.value.length === 0) return '“全部/部分取得”需先上传至少 1 份可提交附件，或勾选沿用上一版附件'
   return ''
 })
 const canSubmit = computed(() => !busy.value && !submitHint.value)
@@ -79,6 +85,28 @@ async function load() {
     enabled.value = data.files_enabled
     sampleUrl.value = data.sample_url || undefined
     loaded.value = true
+    const versions = await api<Version[]>(root.value)
+    if (ticket !== revision) return
+    if (versions.length) {
+      const detail = await api<{ attachments: PreviousFile[] }>(root.value + '/versions/' + versions[0]!.id)
+      if (ticket !== revision) return
+      previousFiles.value = detail.attachments
+      keptFiles.value = detail.attachments.map(file => file.id)
+    }
+  })
+}
+
+// 驳回原因由保险公司在审核时填写，调查员据此补充取证。
+async function loadRejection() {
+  rejection.value = undefined
+  await run(async () => {
+    const versions = await api<Version[]>(root.value)
+    const latest = versions[0]
+    if (!latest) return
+    const detail = await api<{ reason?: string, decision?: string }>(root.value + '/versions/' + latest.id)
+    if (detail.decision === 'reject') {
+      rejection.value = { reason: detail.reason || '未填写具体原因，请联系保险公司确认。', version_no: latest.version_no }
+    }
   })
 }
 
@@ -180,10 +208,16 @@ function remove(id: string) {
 
 function submit() {
   return run(async () => {
-    const attachment_ids = files.value.filter(file => file.status === 'ready').map(file => file.id)
+    const attachment_ids = [...new Set([
+      ...files.value.filter(file => file.status === 'ready').map(file => file.id),
+      ...keptFiles.value,
+    ])]
     await api(root.value + '/submit', 'POST', { outcome: outcome.value, description: description.value, attachment_ids })
     loaded.value = false
     files.value = []
+    previousFiles.value = []
+    keptFiles.value = []
+    emit('submitted')
     emit('changed')
   })
 }
@@ -196,7 +230,10 @@ function resume() {
 }
 
 watch(() => props.task.status, status => {
+  previousFiles.value = []
+  keptFiles.value = []
   if (status === 'in_progress') void load()
+  if (status === 'rework') void loadRejection()
 }, { immediate: true })
 
 watch(pending, waiting => {
@@ -218,7 +255,7 @@ onUnmounted(() => {
     <div class="report-box__head">
       <div>
         <h3>提交调查报告</h3>
-        <p class="muted" style="font-size: 12px;">草稿与附件均经服务端加密保存，提交后版本不可覆盖。</p>
+        <p class="muted" style="font-size: 12px;">草稿与附件加密保存；提交后不可修改。</p>
       </div>
     </div>
 
@@ -277,6 +314,18 @@ onUnmounted(() => {
         <div class="report-field">
           <label>病历与证明附件 {{ needsAttachment ? '（至少需 1 份就绪文件）' : '（选填）' }}</label>
 
+          <div v-if="previousFiles.length" class="reuse-box">
+            <div class="reuse-box__head">
+              <strong>上一版提交的附件（{{ previousFiles.length }} 份）</strong>
+              <span class="muted">勾选后随新版一并提交，无需重新上传</span>
+            </div>
+            <label v-for="(file, index) in previousFiles" :key="file.id" class="reuse-row">
+              <input v-model="keptFiles" type="checkbox" :value="file.id" :disabled="busy">
+              <span class="file-type-tag">{{ fileTypeLabel(file.media_type) }}</span>
+              <span>附件 {{ index + 1 }} · {{ formatSize(file.byte_size) }}<template v-if="file.page_count"> · {{ file.page_count }} 页</template></span>
+            </label>
+          </div>
+
           <div v-if="sampleUrl" class="alert-box alert-box--info" style="margin-bottom: 8px;">
             <span>演练环境提示：附件将经样本安全校验，请先下载并使用 <a :href="sampleUrl" download style="font-weight: 600;">配套虚构 PDF 样本</a> 上传。</span>
           </div>
@@ -319,7 +368,7 @@ onUnmounted(() => {
                 <span class="file-type-tag">{{ fileTypeLabel(file.media_type) }}</span>
                 <div style="min-width: 0;">
                   <div class="file-row__name">{{ fileNames[file.id] || `调查资料附件 ${index + 1}` }}</div>
-                  <div class="muted tabular" style="font-size: 11px;">{{ formatSize(file.byte_size) }}</div>
+                  <div class="muted tabular" style="font-size: 12px;">{{ formatSize(file.byte_size) }}</div>
                 </div>
               </div>
               <div style="display: flex; align-items: center; gap: 8px; flex: none;">
@@ -345,10 +394,11 @@ onUnmounted(() => {
       </div>
     </form>
 
-    <div v-else-if="task.status === 'rework'" class="rework-banner">
-      <p style="font-size: 13px; color: var(--ink-secondary); margin-bottom: 12px;">
-        该任务已被保险公司驳回重查，请确认后点击「继续调查」进入补充取证与新版报告提交。
-      </p>
+    <div v-else-if="task.status === 'rework'" class="rework-banner" role="status">
+      <p class="rework-banner__title">保险公司驳回了第 {{ rejection?.version_no ?? '上一' }}版报告，请按驳回原因补充取证</p>
+      <p v-if="rejection" class="rework-banner__reason">{{ rejection.reason }}</p>
+      <p v-else class="rework-banner__reason muted">{{ busy ? '正在读取驳回原因…' : '未能读取驳回原因，请先与保险公司确认后再继续。' }}</p>
+      <p style="font-size: 12px; color: var(--ink-secondary);">点击「继续调查」后沿用上一版的说明与附件，补充修改后重新提交。</p>
       <button class="btn-primary" :disabled="busy" @click="resume">确认并继续调查</button>
     </div>
 
@@ -379,5 +429,12 @@ onUnmounted(() => {
 .progress-fill { height: 100%; background: var(--primary); transition: width 160ms ease; }
 .file-list { display: grid; gap: 8px; margin-top: 8px; }
 .report-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; padding-top: 4px; }
-.rework-banner { padding: 16px; border-radius: 10px; background: #fef2f2; border: 1px solid #fecaca; }
+.rework-banner { display: grid; gap: 10px; padding: 16px; border-radius: 10px; background: #fef2f2; border: 1px solid #fecaca; }
+.rework-banner__title { font-size: 14px; font-weight: 600; color: var(--danger); }
+.rework-banner__reason { font-size: 14px; line-height: 22px; color: var(--ink); padding: 10px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
+.rework-banner .btn-primary { justify-self: start; }
+.reuse-box { display: grid; gap: 8px; padding: 12px; border-radius: 10px; border: 1px solid var(--primary-border); background: var(--primary-soft); }
+.reuse-box__head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.reuse-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink); padding: 8px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); cursor: pointer; }
+.reuse-row input { accent-color: var(--primary); width: 16px; height: 16px; }
 </style>

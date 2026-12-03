@@ -127,7 +127,7 @@ onMounted(load)
     <div class="page-header">
       <div>
         <h2>标准价格矩阵</h2>
-        <p>统一按人民币“元”维护机构委托价、调查服务价与调查员标准报酬；新价格仅对后续新发/新派任务生效，不改写既有任务价格快照。</p>
+        <p>统一按人民币“元”维护机构委托价、调查服务价与调查员标准报酬；新价格仅对之后新发、新派的任务生效，不影响已发布任务的价格。</p>
       </div>
       <div class="chip-row">
         <button type="button" class="quick-chip" :class="{ 'quick-chip--active': tab === 'organizations' }" @click="tab = 'organizations'">
@@ -184,7 +184,7 @@ onMounted(load)
     <section v-else class="surface-card">
       <div class="card-head">
         <h3>调查员标准报酬表</h3>
-        <span class="card-head__meta">派单时自动快照对应调查员的标准报酬</span>
+        <span class="card-head__meta">派单时按此标准计入调查员报酬</span>
       </div>
       <ElTable v-if="investigatorRows.length" :data="investigatorRows" v-loading="busy" stripe>
         <ElTableColumn prop="name" label="调查员账号" min-width="170">

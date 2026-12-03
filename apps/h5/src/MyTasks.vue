@@ -7,14 +7,29 @@ import { copyText, formatDateTime, shortTaskNumber, taskStatuses, taskTypes, typ
 
 const emit = defineEmits<{ countChange: [count: number] }>()
 
+type Filter = 'all' | 'todo' | 'review'
+// 需要调查员处理的状态排前：驳回重查 > 调查中 > 待审核（无需处理）。
+const ACTION_RANK: Record<string, number> = { rework: 0, in_progress: 1, pending_review: 2 }
+
 const tasks = ref<Task[]>([])
 const hospitals = ref<Hospital[]>([])
 const current = ref<Task>()
 const error = ref('')
 const busy = ref(false)
+const filter = ref<Filter>('all')
 
 const hospitalName = (id?: string) => hospitals.value.find(item => item.id === id)?.name ?? '待确认医院'
 const overdueCount = computed(() => tasks.value.filter(t => t.overdue).length)
+// 超期的排最前，其后按“需要处理”的紧急度，再按截止时间从早到晚。
+const sortedTasks = computed(() => [...tasks.value].sort((a, b) =>
+  Number(b.overdue) - Number(a.overdue)
+  || (ACTION_RANK[a.status] ?? 3) - (ACTION_RANK[b.status] ?? 3)
+  || a.due_at.localeCompare(b.due_at)))
+const todoCount = computed(() => tasks.value.filter(t => t.status !== 'pending_review').length)
+const reviewCount = computed(() => tasks.value.filter(t => t.status === 'pending_review').length)
+const visibleTasks = computed(() => filter.value === 'all' ? sortedTasks.value
+  : filter.value === 'todo' ? sortedTasks.value.filter(t => t.status !== 'pending_review')
+    : sortedTasks.value.filter(t => t.status === 'pending_review'))
 
 async function refresh() {
   busy.value = true
@@ -53,6 +68,12 @@ async function copyNo(num: string) {
   if (await copyText(num)) showToast('已复制任务编号')
 }
 
+// 提交成功后给出明确反馈并回到列表。
+function onSubmitted() {
+  showToast({ type: 'success', message: '报告已提交，等待保险公司审核' })
+  void refresh()
+}
+
 onMounted(refresh)
 </script>
 
@@ -62,8 +83,8 @@ onMounted(refresh)
     <template v-if="current">
       <div class="mobile-card">
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;">
-          <VanButton size="small" plain @click="refresh">‹ 返回列表</VanButton>
-          <VanButton size="small" plain :loading="busy" @click="openDetail(current.id)">刷新状态</VanButton>
+          <VanButton plain @click="refresh">‹ 返回列表</VanButton>
+          <VanButton plain :loading="busy" @click="openDetail(current.id)">刷新状态</VanButton>
         </div>
 
         <div v-if="error" class="alert-box alert-box--error" style="margin-bottom: 12px;">{{ error }}</div>
@@ -111,7 +132,7 @@ onMounted(refresh)
           </div>
         </div>
 
-        <ReportWorkflow :key="current.id" :task="current" @changed="openDetail(current.id)" />
+        <ReportWorkflow :key="current.id" :task="current" @changed="openDetail(current.id)" @submitted="onSubmitted" />
       </div>
     </template>
 
@@ -121,10 +142,10 @@ onMounted(refresh)
         <div>
           <div style="font-size: 15px; font-weight: 600; color: var(--ink);">我的在途任务（{{ tasks.length }}）</div>
           <div class="muted" style="font-size: 12px; margin-top: 2px;">
-            {{ overdueCount > 0 ? `其中 ${overdueCount} 单已超期，请优先跟进` : '点击任务卡片进入现场报告上传' }}
+            {{ overdueCount > 0 ? `其中 ${overdueCount} 单已超期，已排在最前` : '点击任务卡片进入现场报告上传' }}
           </div>
         </div>
-        <VanButton size="small" plain :loading="busy" @click="refresh">刷新</VanButton>
+        <VanButton plain :loading="busy" @click="refresh">刷新</VanButton>
       </div>
 
       <div v-if="error" class="alert-box alert-box--error" style="margin-bottom: 12px;">{{ error }}</div>
@@ -135,13 +156,23 @@ onMounted(refresh)
 
       <div v-else-if="!tasks.length" class="mobile-card">
         <VanEmpty description="当前暂无分配给您的在途调查任务">
-          <VanButton size="small" type="primary" plain @click="refresh">重新检查派单</VanButton>
+          <VanButton type="primary" plain @click="refresh">重新检查派单</VanButton>
         </VanEmpty>
       </div>
 
       <div v-else style="display: grid; gap: 10px;">
+        <div v-if="tasks.length > 1" class="mobile-filter-chips">
+          <button type="button" class="quick-chip" :class="{ 'quick-chip--active': filter === 'all' }" @click="filter = 'all'">全部（{{ tasks.length }}）</button>
+          <button type="button" class="quick-chip" :class="{ 'quick-chip--active': filter === 'todo' }" @click="filter = 'todo'">待我处理（{{ todoCount }}）</button>
+          <button type="button" class="quick-chip" :class="{ 'quick-chip--active': filter === 'review' }" @click="filter = 'review'">待审核（{{ reviewCount }}）</button>
+        </div>
+
+        <div v-if="!visibleTasks.length" class="mobile-card">
+          <VanEmpty description="该筛选下暂无任务" />
+        </div>
+
         <button
-          v-for="task in tasks"
+          v-for="task in visibleTasks"
           :key="task.id"
           type="button"
           class="mobile-task-card"

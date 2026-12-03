@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   ElButton, ElCheckbox, ElCheckboxGroup, ElConfigProvider, ElDialog, ElEmpty,
-  ElForm, ElFormItem, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect,
+  ElForm, ElFormItem, ElInput, ElMessage, ElMessageBox, ElOption, ElPagination, ElSelect,
   ElTable, ElTableColumn, ElTag, ElTooltip,
 } from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import Login from '../../shared/Login.vue'
 import WorkWorkspace from './WorkWorkspace.vue'
-import FeeWorkspace from '../../shared/FeeWorkspace.vue'
+import FeeWorkspace from './FeeWorkspace.vue'
 import PriceWorkspace from './PriceWorkspace.vue'
-import { api, ApiError, kindLabels, message, roleLabels, type Actor, type Kind, type Role } from '../../shared/api'
+import { api, apiPage, ApiError, kindLabels, message, roleLabels, SESSION_EXPIRED, type Actor, type Kind, type Role } from '../../shared/api'
 import { copyText, formatDateTime, shortTaskNumber } from '../../shared/work'
 
 type Org = { id: string, name: string, kind: Kind, active: boolean }
@@ -66,7 +66,7 @@ const actionLabels: Record<string, string> = {
   'billing.investigator_rate': '设置调查员标准报酬',
   'billing.adjust_reward': '特殊调整派单报酬',
   'billing.export': '导出费用对账报表',
-  'file.preview': '动态水印预览附件',
+  'file.preview': '在线预览附件',
   'file.download': '下载报告原件',
   'file.change_download_grant': '变更原件下载授权',
   'file.change_preview_grant': '变更主管查看报告授权',
@@ -82,14 +82,24 @@ const actor = ref<Actor>()
 const starting = ref(true)
 const busy = ref(false)
 const error = ref('')
+const PAGE_SIZE = 100
+type WorkArea = 'tasks' | 'cases' | 'hospitals' | 'coverage'
+const WORK_AREAS: readonly string[] = ['tasks', 'cases', 'hospitals', 'coverage']
 const page = ref<Page>('work')
+// 当前页面与工作台区域同步到地址栏 hash，刷新和前进后退都能回到原位置。
+const workArea = ref<WorkArea>('tasks')
 const pendingWorkCount = ref(0)
+const reauthOpen = ref(false)
+// 重新登录后递增，让自带数据加载的工作台、费用页、价格页重新挂载并取数。
+const sessionEpoch = ref(0)
 
 const organizations = ref<Org[]>([])
 const users = ref<User[]>([])
 const partnerships = ref<Partnership[]>([])
 const events = ref<Audit[]>([])
 const auditResultFilter = ref<'all' | 'success' | 'denied'>('all')
+const auditPage = ref(1)
+const auditTotal = ref(0)
 
 const formDialogOpen = ref(false)
 const target = ref<User>()
@@ -126,7 +136,7 @@ const navGroups = computed<NavGroup[]>(() => {
   if (isAdmin.value) {
     financeItems.push('prices')
   }
-  governanceItems.push('organizations', 'partnerships')
+  if (isAdmin.value) governanceItems.push('organizations', 'partnerships')
   if (canManageUsers.value) governanceItems.push('users')
   if (userRoles.includes('security_auditor')) governanceItems.push('audit')
 
@@ -136,6 +146,7 @@ const navGroups = computed<NavGroup[]>(() => {
     { title: '组织与合规治理', items: governanceItems },
   ].filter(g => g.items.length > 0)
 })
+const allowedPages = computed(() => new Set(navGroups.value.flatMap(group => group.items)))
 
 const filteredAuditEvents = computed(() => {
   if (auditResultFilter.value === 'all') return events.value
@@ -156,7 +167,7 @@ const roleOptions = computed(() => {
 })
 
 function orgLabel(id: string) {
-  return organizations.value.find(item => item.id === id)?.name ?? id.slice(0, 8)
+  return organizations.value.find(item => item.id === id)?.name ?? '其他机构'
 }
 
 async function loadPage() {
@@ -164,21 +175,37 @@ async function loadPage() {
   if (['work', 'prices', 'fees'].includes(page.value)) return
   if (page.value === 'users') users.value = await api<User[]>('/api/identity/users')
   if (page.value === 'partnerships') partnerships.value = await api<Partnership[]>('/api/identity/partnerships')
-  if (page.value === 'audit') events.value = await api<Audit[]>('/api/identity/audit')
+  if (page.value === 'audit') {
+    const query = new URLSearchParams()
+    if (auditResultFilter.value !== 'all') query.set('result', auditResultFilter.value)
+    if (auditPage.value > 1) query.set('offset', String((auditPage.value - 1) * PAGE_SIZE))
+    const result = await apiPage<Audit>('/api/identity/audit?' + query)
+    events.value = result.items
+    auditTotal.value = result.total
+  }
 }
 
 function handleError(err: unknown) {
-  if (err instanceof ApiError && err.status === 401) {
-    actor.value = undefined
-    return
-  }
+  if (err instanceof ApiError && err.status === 401) return
   error.value = message(err)
   ElMessage.error(error.value)
 }
 
-async function pick(next: Page) {
-  page.value = next
-  formDialogOpen.value = false
+// 任何接口返回 401 都弹出重新登录（包括工作台内部的列表请求）；未登录时的 401 属于账号密码错误，不弹。
+function onSessionExpired() {
+  if (actor.value) reauthOpen.value = true
+}
+
+function hashFor(next: Page, area: WorkArea = workArea.value) {
+  return '#/' + next + (next === 'work' && area !== 'tasks' ? '/' + area : '')
+}
+
+function readHash() {
+  const [name = '', area = ''] = window.location.hash.replace(/^#\/?/, '').split('/')
+  return { page: Object.keys(pageLabels).includes(name) ? name as Page : undefined, area }
+}
+
+async function reloadPage() {
   busy.value = true
   error.value = ''
   try {
@@ -188,6 +215,55 @@ async function pick(next: Page) {
   } finally {
     busy.value = false
   }
+}
+
+function show(next: Page) {
+  page.value = next
+  formDialogOpen.value = false
+  void reloadPage()
+}
+
+function pick(next: Page) {
+  if (next !== page.value) window.history.pushState(null, '', hashFor(next))
+  show(next)
+}
+
+function onWorkAreaChange(area: WorkArea) {
+  workArea.value = area
+  window.history.pushState(null, '', hashFor('work', area))
+}
+
+function onHistory() {
+  const target = readHash()
+  if (!target.page) return
+  if (!allowedPages.value.has(target.page)) {
+    window.history.replaceState(null, '', hashFor(page.value))
+    return
+  }
+  const area: WorkArea = target.page === 'work' && WORK_AREAS.includes(target.area) ? target.area as WorkArea : 'tasks'
+  if (target.page !== page.value || area !== workArea.value) {
+    workArea.value = area
+    show(target.page)
+  }
+}
+
+function selectAuditResult(filter: typeof auditResultFilter.value) {
+  auditResultFilter.value = filter
+  auditPage.value = 1
+  void reloadPage()
+}
+
+function reauthenticated(session: Actor) {
+  if (session.id !== actor.value?.id) {
+    // 换了账号登录：角色可能不同，整页刷新到默认页。
+    window.location.reload()
+    return
+  }
+  actor.value = session
+  reauthOpen.value = false
+  ElMessage.success('已重新登录，可以继续操作')
+  sessionEpoch.value++
+  void reloadPage()
 }
 
 async function signedIn(session: Actor) {
@@ -201,8 +277,13 @@ async function signedIn(session: Actor) {
         ? 'fees'
         : r.includes('security_auditor')
           ? 'audit'
-          : 'organizations'
-  await pick(defaultPage)
+          : 'users'
+  const saved = readHash()
+  const next = saved.page && allowedPages.value.has(saved.page) ? saved.page : defaultPage
+  const area: WorkArea = next === 'work' && WORK_AREAS.includes(saved.area ?? '') ? saved.area as WorkArea : 'tasks'
+  workArea.value = area
+  window.history.replaceState(null, '', hashFor(next, area))
+  show(next)
 }
 
 async function start() {
@@ -251,6 +332,21 @@ function openForm(user?: User, org?: Org) {
 }
 
 async function save() {
+  if (page.value === 'users' && !target.value) {
+    // 按表单顺序逐项校验，提示指向具体字段。
+    if (isAdmin.value && !organization.value) {
+      ElMessage.warning('请选择所属机构')
+      return
+    }
+    if (!login.value.trim()) {
+      ElMessage.warning('请填写登录账号')
+      return
+    }
+    if (password.value.length < 12) {
+      ElMessage.warning('初始密码不能少于 12 位')
+      return
+    }
+  }
   if (page.value === 'users' && roles.value.length === 0) {
     ElMessage.warning('请至少选择一个角色。')
     return
@@ -316,7 +412,17 @@ async function copyRequestId(id: string) {
   if (await copyText(id)) ElMessage.success('已复制请求追踪编号')
 }
 
-onMounted(start)
+onMounted(() => {
+  window.addEventListener('popstate', onHistory)
+  window.addEventListener('hashchange', onHistory)
+  window.addEventListener(SESSION_EXPIRED, onSessionExpired)
+  void start()
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('popstate', onHistory)
+  window.removeEventListener('hashchange', onHistory)
+  window.removeEventListener(SESSION_EXPIRED, onSessionExpired)
+})
 </script>
 
 <template>
@@ -409,9 +515,16 @@ onMounted(start)
 
       <!-- Main Workspace -->
       <main class="desktop-main">
-        <WorkWorkspace v-if="page === 'work'" :actor="actor" @pending-count="pendingWorkCount = $event" />
-        <PriceWorkspace v-else-if="page === 'prices'" />
-        <FeeWorkspace v-else-if="page === 'fees'" :actor="actor" />
+        <WorkWorkspace
+          v-if="page === 'work'"
+          :key="sessionEpoch"
+          :actor="actor"
+          :area="workArea"
+          @pending-count="pendingWorkCount = $event"
+          @update:area="onWorkAreaChange"
+        />
+        <PriceWorkspace v-else-if="page === 'prices'" :key="sessionEpoch" />
+        <FeeWorkspace v-else-if="page === 'fees'" :key="sessionEpoch" :actor="actor" />
 
         <!-- Organizations / Users / Partnerships / Audit -->
         <div v-else>
@@ -419,9 +532,9 @@ onMounted(start)
             <div>
               <h2>{{ pageLabels[page] }}</h2>
               <p v-if="page === 'organizations'">查看当前权限可见的机构信息；平台管理员可新建并启停合作机构。</p>
-              <p v-else-if="page === 'users'">严格按角色与机构边界隔离授权，停用账号即时撤销所有活跃会话。</p>
+              <p v-else-if="page === 'users'">按角色与机构授权；停用账号后立即失效。</p>
               <p v-else-if="page === 'partnerships'">仅存在有效合作关系的保险公司与调查公司之间可互相委托调查任务。</p>
-              <p v-else>全链路敏感读取、授权变更、审单与导出行为追加留痕，普通管理员无权删改。</p>
+              <p v-else>敏感数据读取、授权变更、审核与导出均有记录，任何管理员都无法删除或修改。</p>
             </div>
             <ElButton v-if="newLabel" type="primary" :disabled="busy" @click="openForm()">{{ newLabel }}</ElButton>
           </div>
@@ -429,9 +542,9 @@ onMounted(start)
           <section class="surface-card">
             <div v-if="page === 'audit'" class="filter-bar">
               <div class="chip-row">
-                <button type="button" class="quick-chip" :class="{ 'quick-chip--active': auditResultFilter === 'all' }" @click="auditResultFilter = 'all'">全部记录（{{ events.length }}）</button>
-                <button type="button" class="quick-chip" :class="{ 'quick-chip--active': auditResultFilter === 'success' }" @click="auditResultFilter = 'success'">正常完成</button>
-                <button type="button" class="quick-chip" :class="{ 'quick-chip--active': auditResultFilter === 'denied' }" @click="auditResultFilter = 'denied'">越权拒绝拦截</button>
+                <button type="button" class="quick-chip" :class="{ 'quick-chip--active': auditResultFilter === 'all' }" @click="selectAuditResult('all')">全部记录（{{ auditTotal }}）</button>
+                <button type="button" class="quick-chip" :class="{ 'quick-chip--active': auditResultFilter === 'success' }" @click="selectAuditResult('success')">正常完成</button>
+                <button type="button" class="quick-chip" :class="{ 'quick-chip--active': auditResultFilter === 'denied' }" @click="selectAuditResult('denied')">越权拒绝拦截</button>
               </div>
               <div class="filter-bar__spacer" />
               <ElButton size="small" :loading="busy" @click="pick('audit')">刷新审计</ElButton>
@@ -562,7 +675,15 @@ onMounted(start)
                   </template>
                 </ElTableColumn>
               </ElTable>
-              <ElEmpty v-else description="暂无安全审计记录" />
+              <ElEmpty v-else description="当前筛选下暂无安全审计记录" />
+              <ElPagination
+                v-if="auditTotal > PAGE_SIZE"
+                v-model:current-page="auditPage"
+                :page-size="PAGE_SIZE"
+                :total="auditTotal"
+                layout="total, prev, pager, next"
+                @current-change="reloadPage"
+              />
             </template>
           </section>
 
@@ -593,6 +714,14 @@ onMounted(start)
                       <ElOption v-for="item in organizations.filter(org => org.active)" :key="item.id" :label="item.name" :value="item.id" />
                     </ElSelect>
                   </ElFormItem>
+                  <ElFormItem v-if="isAdmin" label="分配角色" required>
+                    <ElCheckboxGroup v-if="roleOptions.length" v-model="roles">
+                      <ElCheckbox v-for="role in roleOptions" :key="role" :value="role">
+                        {{ roleLabels[role] }}
+                      </ElCheckbox>
+                    </ElCheckboxGroup>
+                    <p v-else class="form-hint">请先选择所属机构，再勾选该机构可用的角色。</p>
+                  </ElFormItem>
                   <ElFormItem label="登录账号（小写字母/数字/._-，3-64 位）" required>
                     <ElInput v-model="login" maxlength="64" autocomplete="off" placeholder="例如：insurer-ops-01" />
                   </ElFormItem>
@@ -600,7 +729,7 @@ onMounted(start)
                     <ElInput v-model="password" type="password" show-password autocomplete="new-password" maxlength="128" placeholder="至少 12 位高强度初始密码" />
                   </ElFormItem>
                 </template>
-                <ElFormItem v-if="roleOptions.length" label="分配角色" required>
+                <ElFormItem v-if="target && roleOptions.length" label="分配角色" required>
                   <ElCheckboxGroup v-model="roles">
                     <ElCheckbox v-for="role in roleOptions" :key="role" :value="role" :disabled="!isAdmin">
                       {{ roleLabels[role] }}
@@ -628,7 +757,27 @@ onMounted(start)
             </template>
           </ElDialog>
         </div>
+
+        <!-- 会话过期：在弹窗内重新登录，不丢失当前页面内容（任何页面都可能触发） -->
+        <ElDialog
+          v-model="reauthOpen"
+          title="登录已过期"
+          width="440px"
+          align-center
+          :close-on-click-modal="false"
+          :close-on-press-escape="false"
+          :show-close="false"
+        >
+          <Login compact entry="pc" @signed-in="reauthenticated" />
+          <template #footer>
+            <ElButton @click="reauthOpen = false; actor = undefined">退出并返回登录页</ElButton>
+          </template>
+        </ElDialog>
       </main>
     </div>
   </ElConfigProvider>
 </template>
+
+<style scoped>
+.form-hint { width: 100%; margin: 0; font-size: 12px; line-height: 18px; color: var(--ink-muted); }
+</style>

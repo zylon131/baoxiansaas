@@ -3,7 +3,7 @@ import { nextTick, ref, watch } from 'vue'
 import { api, ApiError, message, type Actor } from './api'
 import claimsWorkspace from './assets/claims-workspace.webp'
 
-const props = defineProps<{ mobile?: boolean }>()
+const props = defineProps<{ mobile?: boolean, entry?: 'pc' | 'h5', compact?: boolean }>()
 const emit = defineEmits<{ signedIn: [actor: Actor] }>()
 const login = ref('')
 const password = ref('')
@@ -22,7 +22,7 @@ async function signIn() {
     const actor = await api<Actor>('/api/auth/login', 'POST', {
       login: login.value,
       password: password.value,
-      entry: props.mobile ? 'h5' : 'pc',
+      entry: props.entry ?? (props.mobile ? 'h5' : 'pc'),
       ...(showOtp.value ? { otp: otp.value } : {}),
     })
     password.value = ''
@@ -50,7 +50,7 @@ watch(otp, value => {
 </script>
 
 <template>
-  <div class="login-page" :class="{ 'login-page--mobile': mobile }">
+  <div class="login-page" :class="{ 'login-page--mobile': mobile || compact, 'login-page--compact': compact }">
     <header class="entry-header">
       <div class="brand-lockup">
         <div class="brand-mark" aria-hidden="true">
@@ -76,25 +76,25 @@ watch(otp, value => {
       <section class="entry-context" aria-labelledby="entry-context-title">
         <div class="entry-eyebrow">
           <span class="entry-eyebrow__dot" aria-hidden="true"></span>
-          <span>多机构行级隔离 · 医疗数据合规托管</span>
+          <span>多机构数据隔离 · 医疗数据合规托管</span>
         </div>
         <h2 id="entry-context-title">人伤调查全流程合规协同工作台</h2>
-        <p>面向保险公司与第三方调查机构，打通交通事故伤员医疗资料委托、现场交付、动态水印审核与自动费用对账。</p>
+        <p>面向保险公司与第三方调查机构，打通交通事故伤员医疗资料委托、现场交付、报告审核与费用对账。</p>
 
         <div class="entry-media-frame">
           <img :src="claimsWorkspace" width="1320" height="826" alt="伤情调查卷宗协同场景" fetchpriority="high">
           <div class="entry-trust-strip">
             <div class="entry-trust-item">
-              <strong>AEAD 逐条密文存储</strong>
-              <span>伤员信息与附件全程加密，默认最小权限可见</span>
+              <strong>全程加密存储</strong>
+              <span>伤员信息与附件加密保存，仅在授权范围内可见</span>
             </div>
             <div class="entry-trust-item">
-              <strong>动态访问者水印预览</strong>
-              <span>逐页防泄密审阅，原件下载须经独立审批留痕</span>
+              <strong>带水印的在线预览</strong>
+              <span>逐页标注查看人，下载原件需单独授权并留痕</span>
             </div>
             <div class="entry-trust-item">
-              <strong>价格快照 · 唯一计费</strong>
-              <span>发布与派单自动锁价，审核通过事务内防重复入账</span>
+              <strong>价格自动锁定 · 不重复计费</strong>
+              <span>发布与派单时确定价格，审核通过后只生成一笔费用</span>
             </div>
           </div>
         </div>
@@ -113,18 +113,18 @@ watch(otp, value => {
           <li class="entry-step-card">
             <span class="entry-step-num">STEP 03</span>
             <strong>水印审核计费</strong>
-            <span>分栏审阅病历，认可即按锁价生成三方清晰对账明细</span>
+            <span>分栏审阅病历，认可后按约定价格生成清晰对账明细</span>
           </li>
         </ol>
       </section>
 
       <section class="login-panel" aria-labelledby="entry-title">
-        <div v-if="mobile" class="mobile-login-banner">
+        <div v-if="mobile && !compact" class="mobile-login-banner">
           <h2>外勤调查员专属入口</h2>
           <p>实时接收派单、医院现场上传病历报告、随时核对本人报酬。</p>
         </div>
-        <h1 id="entry-title">{{ mobile ? '账号登录' : '登录工作台' }}</h1>
-        <p class="login-intro">{{ mobile ? '请使用机构分配的调查员账号进入任务。' : '请使用所属机构分配的受控账号进入系统。' }}</p>
+        <h1 id="entry-title">{{ compact ? '重新登录' : mobile ? '账号登录' : '登录工作台' }}</h1>
+        <p class="login-intro">{{ compact ? '登录后可继续当前操作，已填写的内容不会丢失。' : mobile ? '请使用机构分配的调查员账号进入任务。' : '请使用所属机构分配的受控账号进入系统。' }}</p>
 
         <form class="form-grid" @submit.prevent="signIn" :aria-busy="busy">
           <div class="entry-field">
@@ -189,7 +189,7 @@ watch(otp, value => {
           </div>
 
           <button class="btn-primary" style="width: 100%; height: 44px; font-size: 15px;" :disabled="busy">
-            {{ busy ? '正在校验身份…' : showOtp ? '验证并进入工作台' : '登录工作台' }}
+            {{ busy ? '正在校验身份…' : showOtp ? '验证并继续' : compact ? '重新登录' : '登录工作台' }}
           </button>
         </form>
 
@@ -197,7 +197,7 @@ watch(otp, value => {
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
           </svg>
-          <span>受控内网/HTTPS 加密会话 · 全链路敏感操作强制审计留痕</span>
+          <span>加密连接 · 敏感操作全程留痕</span>
         </div>
       </section>
     </main>

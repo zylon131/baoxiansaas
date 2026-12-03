@@ -164,3 +164,15 @@ export function taskStepIndex(status: TaskStatus): number {
     case 'cancelled': return 4
   }
 }
+
+export type TaskStepState = { reached: number, final: 'success' | 'cancelled' | 'ended' }
+
+/** 步骤条状态：已取消的任务停在取消时所在的步骤，不再显示为全部完成。 */
+export function taskStepState(task: Pick<Task, 'status' | 'history'>): TaskStepState {
+  if (task.status === 'ended') return { reached: 4, final: 'ended' }
+  if (task.status === 'cancelled') {
+    const previous = task.history?.find(item => item.status === 'cancelled')?.previous_status
+    return { reached: previous ? taskStepIndex(previous) : 2, final: 'cancelled' }
+  }
+  return { reached: taskStepIndex(task.status), final: 'success' }
+}

@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import { Button as VanButton, Tabbar as VanTabbar, TabbarItem as VanTabbarItem, showConfirmDialog, showToast } from 'vant'
 import Login from '../../shared/Login.vue'
 import MyTasks from './MyTasks.vue'
-import FeeWorkspace from '../../shared/FeeWorkspace.vue'
+import FeeWorkspace from './FeeWorkspace.vue'
 import { api, ApiError, message, type Actor } from '../../shared/api'
 
 const actor = ref<Actor>()
@@ -104,13 +104,13 @@ onMounted(load)
           </div>
         </div>
       </div>
-      <VanButton size="small" plain :loading="loggingOut" @click="signOut">退出</VanButton>
+      <VanButton plain :loading="loggingOut" @click="signOut">退出</VanButton>
     </header>
 
     <main class="mobile-body">
       <div v-if="error" class="alert-box alert-box--error" role="alert" style="margin-bottom: 12px;">{{ error }}</div>
       <MyTasks v-if="page === 'tasks'" @count-change="taskCount = $event" />
-      <FeeWorkspace v-else :actor="actor" mobile />
+      <FeeWorkspace v-else :actor="actor" />
     </main>
 
     <VanTabbar v-model="page" fixed safe-area-inset-bottom :border="true" style="max-width: 540px; left: 50%; transform: translateX(-50%);">
