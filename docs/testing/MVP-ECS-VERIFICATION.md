@@ -2,9 +2,19 @@
 
 这里按版本记录实际执行的测试。当前操作见 [两侧体验指南](MVP-USER-TEST.md)，真实数据试点的待验项见 [W5 集成验收](W5-acceptance.md)。
 
-## 当前版本 · 审计修复第四轮（四项业务口径落地）· 2026-12-03
+## 当前版本 · 审计修复第五轮（伤员列表全名、页面水印）· 2026-12-03 发布，2026-12-04 冒烟
 
-- 版本 `7603705f736b`（`main`；`7603705` 一个提交；本轮提交未推送）。本机独立 PostgreSQL `pytest` 26 passed（原 24 + 新增 2），前端 `npm test` 16 passed（原 13 + 新增 3），类型检查与构建通过；模拟接口走查（与网关相同的内容安全策略）：本轮 PC 10 节、H5 4 节，回归前三轮 PC 42 节、H5 9 节，全部通过，无脚本错误。背景与改动见 [修复实施方案第 10 节](../proposals/AUDIT-FIX-PLAN.md)。
+- 版本 `0e6dcbf0f158`（`main`；`0e6dcbf` 一个提交；已推送）。本机独立 PostgreSQL `pytest` 27 passed（原 26 + 新增 1），前端 `npm test` 19 passed（原 16 + 新增 3），类型检查与构建通过；模拟接口走查（与网关相同的内容安全策略）：本轮 PC 4 节、H5 3 节，回归前四轮 PC 52 节、H5 13 节，全部通过，无脚本错误。背景与改动见 [修复实施方案第 11 节](../proposals/AUDIT-FIX-PLAN.md)。
+- 发布前只读预检：ECS 运行 `7603705f736b`，库版本 `0009_company_rates`，可用内存 604 MiB、磁盘余 23 GB；库里 1 条案件（`123111`）。
+- 发布包 `fullnames-watermark-0e6dcbf0f158.tar.gz`（635590 字节，SHA-256 `308ec83b87cb3148b40d32403c8789fb536bc0a8907636af6493cc4054c17ee8`）校验后上传。离线增量构建 `api` 与 `gateway`，镜像内 `compileall` 与导入检查、`nginx -t` 通过；原第六份覆盖文件归档为 `releases/0e6dcbf0f158/compose.demo.executive-ui.before.yaml` 后原地改写，只重建这两个容器（2026-12-03 17:54）。无数据库迁移，`compose.demo.yaml` 与 `.env` 未动。
+- 发布后两个容器 `BUILD_SHA` 均为 `0e6dcbf0f158`、健康、零重启；ECS 侧健康接口、PC、H5 与 11 个脚本和样式资源返回 200；库仍为 `0009`；`host-before.tsv` 与 `releases/0e6dcbf0f158/host-after.tsv` 逐行一致，同机其他容器未受影响。2026-12-04 复核时两个容器已连续运行约 17 小时，接口日志零错误，可用内存 591 MiB。
+- 本机经公网 HTTPS（测试 CA 校验证书链与主机名）冒烟（2026-12-04，保险、主管、管理员、审计各登录一次）：发布包的 PC 与 H5 主脚本都含水印代码；案件伤员列表返回伤员全名、不再有脱敏字段，读取留痕；保险侧任务列表每行带全名，主管与平台的列表不带；全链路（发单、主管派单前只读调查要求、自领、上传、驳回、读原因、沿用附件重提、预览、认可、计费 120 / 70 / 50 元）走通。
+- 测试数据清理：冒烟留下的 1 条 `SYNTH-AUDIT-*` 虚构案件连同伤员、任务、流转记录、报告版本、附件、审核、费用在事务内删除，清理前备份为 `releases/0e6dcbf0f158/db-before-cleanup.sql`；附件目录移入对象卷内归档目录，机构目录保持原位。清理后库里只剩 `123111`（1 个任务，调查中），审计事件 195 条未动。
+- 回退方式：把 `releases/0e6dcbf0f158/compose.demo.executive-ui.before.yaml` 恢复为第六份配置，`up -d --no-deps --no-build --pull never --wait api gateway`。数据库与配置没有变化，不需要回退。
+
+## 历史验证 · 审计修复第四轮（四项业务口径落地）· 2026-12-03
+
+- 版本 `7603705f736b`（`main`；`7603705` 一个提交；发布当晚未推送，2026-12-04 已推送）。本机独立 PostgreSQL `pytest` 26 passed（原 24 + 新增 2），前端 `npm test` 16 passed（原 13 + 新增 3），类型检查与构建通过；模拟接口走查（与网关相同的内容安全策略）：本轮 PC 10 节、H5 4 节，回归前三轮 PC 42 节、H5 9 节，全部通过，无脚本错误。背景与改动见 [修复实施方案第 10 节](../proposals/AUDIT-FIX-PLAN.md)。
 - 发布前只读预检：ECS 运行 `c437251fbbd5`，库版本 `0009_company_rates`，可用内存 603 MiB、磁盘余 23 GB；库里 1 条案件（`123111`），6 个演示账号启停与角色未变。
 - 发布包 `business-rules-7603705f736b.tar.gz`（634145 字节，SHA-256 `6c60b5a62a19d3394d8141eff92865067c2d2cf86871d830566a92b1658d8cec`）校验后上传。离线增量构建 `api` 与 `gateway`，镜像内 `compileall` 与导入检查、`nginx -t` 通过；原第六份覆盖文件归档为 `releases/7603705f736b/compose.demo.executive-ui.before.yaml` 后原地改写，只重建这两个容器。无数据库迁移，`compose.demo.yaml` 与 `.env` 未动。
 - 发布后两个容器 `BUILD_SHA` 均为 `7603705f736b`、健康、零重启；ECS 侧健康接口、PC、H5 与 11 个脚本和样式资源返回 200；库仍为 `0009`；`host-before.tsv` 与 `releases/7603705f736b/host-after.tsv` 逐行一致，同机其他容器未受影响；发布后可用内存 594 MiB，接口日志零错误。
