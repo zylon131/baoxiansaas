@@ -859,7 +859,7 @@ onBeforeUnmount(() => stopAutoUpdate?.())
         <div class="filter-bar">
           <ElInput
             v-model="numberFilter"
-            placeholder="支持输入任务编号前缀或尾号模糊搜索…"
+            :placeholder="insurer ? '输入案件编号、伤员姓名或任务编号模糊查询' : '支持输入任务编号前缀或尾号模糊搜索…'"
             clearable
             style="width: 280px;"
             @keyup.enter="resetTaskSearch"
