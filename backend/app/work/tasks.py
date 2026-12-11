@@ -166,9 +166,6 @@ def tasks(request: Request, transaction: ActorTransaction, response: Response, n
         require(actor, "investigator")
         filters.append("t.assignee_id = :actor AND t.investigator_org_id = :org AND t.status = ANY(:active)")
         params.update(actor=actor["id"], org=actor["organization_id"], active=list(ASSIGNED_ACTIVE))
-    if number and number.strip():
-        filters.append(r"t.task_number ILIKE :number ESCAPE '\'")
-        params["number"] = f"%{escape_like(number.strip())}%"
     if status:
         filters.append("t.status = :status")
         params["status"] = status
@@ -178,16 +175,62 @@ def tasks(request: Request, transaction: ActorTransaction, response: Response, n
         require(actor, "insurer_staff")
         filters.append("t.case_id = :case")
         params["case"] = case_id
+    # 龙哥 2026-12-11：保险公司按案件内部编号、伤员姓名或任务编号查。案件编号与任务号是明文，SQL 直接命中；
+    # 伤员姓名加密存储，取本机构候选行解密后在应用内比对（量级为保险公司自己的数据，生产级检索按二期
+    # 方案的机构域索引实现）。主管与平台仍只按任务编号查。
+    number_term = (number or "").strip()
+    insurer_name_search = bool(number_term) and "insurer_staff" in actor["roles"] and not mine
+    number_clause = ""
+    if number_term:
+        like = f"%{escape_like(number_term)}%"
+        if insurer_name_search:
+            number_clause = r"(t.task_number ILIKE :number ESCAPE '\' OR c.case_number ILIKE :number ESCAPE '\')"
+        else:
+            number_clause = r"t.task_number ILIKE :number ESCAPE '\'"
+        params["number"] = like
     where = "WHERE " + " AND ".join(filters) if filters else ""
-    # 列表分页，总数放在响应头，接口仍返回数组以兼容 H5 等既有调用方。
-    response.headers["X-Total-Count"] = str(
-        execute(db, f"SELECT count(*) {LIST_FROM} {where}", **params).scalar_one()
-    )
+    if number_clause:
+        sql_where = f"{where} AND {number_clause}" if where else f"WHERE {number_clause}"
+    else:
+        sql_where = where
     summary_cols = ", ".join(f"t.{col}" for col in SUMMARY.split(", "))
-    rows = many(db, f"""SELECT {summary_cols}, t.case_id, t.injured_id, t.hospital_id, t.investigator_org_id,
-                               t.assignee_id, c.case_number
-                       {LIST_FROM}
-                       {where} ORDER BY t.created_at DESC, t.id LIMIT {PAGE} OFFSET :offset""",
+    select = (f"SELECT {summary_cols}, t.case_id, t.injured_id, t.hospital_id, t.investigator_org_id, "
+              f"t.assignee_id, c.case_number {LIST_FROM} {{scope}} ORDER BY t.created_at DESC, t.id{{page}}")
+
+    if insurer_name_search:
+        # 候选行 = 其余筛选（不含编号条件）下的本机构全部任务；解密姓名后，编号与姓名都在应用内比对，
+        # 内存分页。解密失败照旧 503，不做半截结果。
+        candidates = many(db, select.format(scope=where, page=""), **params)
+        sealed_rows = many(db, """SELECT i.id AS injured_id, i.insurer_id, i.sealed_fields
+                                  FROM work.injured i WHERE i.id = ANY(:ids)""",
+                           ids=[row["injured_id"] for row in candidates]) if candidates else []
+        crypto = fields(request)
+        names = {}
+        for sealed in sealed_rows:
+            name = crypto.open(sealed["insurer_id"], sealed["injured_id"], "injury", sealed["sealed_fields"], ("name",)).get("name")
+            if name:
+                names[sealed["injured_id"]] = name
+        term = number_term.lower()
+        matched = [row for row in candidates
+                   if term in row["task_number"].lower()
+                   or term in (row["case_number"] or "").lower()
+                   or term in names.get(row["injured_id"], "").lower()]
+        if names:
+            audit(db, actor, request, "task.list_names", LIST_RESOURCE,
+                  details={"count": len(names), "scope": "insurer_search"})
+        response.headers["X-Total-Count"] = str(len(matched))
+        items = [limited_view(item, actor["roles"]) for item in matched[offset:offset + PAGE]]
+        for item in items:
+            if item["injured_id"] in names:
+                item["injured_name"] = names[item["injured_id"]]
+        return items
+
+    full_where = sql_where
+
+    response.headers["X-Total-Count"] = str(
+        execute(db, f"SELECT count(*) {LIST_FROM} {full_where}", **params).scalar_one()
+    )
+    rows = many(db, select.format(scope=full_where, page=f" LIMIT {PAGE} OFFSET :offset"),
                 offset=offset, **params)
     items = [limited_view(item, actor["roles"]) for item in rows]
     if items and ("insurer_staff" in actor["roles"] or mine):

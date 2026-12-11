@@ -126,3 +126,44 @@ def test_task_lists_carry_injured_names(installation, clients, module_crypto):
         assert field.get(work + "/tasks", params={"mine": True}).status_code == 503
     finally:
         app.state.fields = working
+
+
+def test_insurer_search_by_case_and_name(installation, clients, module_crypto):
+    """龙哥 2026-12-11：保险公司按案件内部编号、伤员姓名或任务编号查。
+    姓名加密存储，在应用内解密比对（范围限本机构数据），主管与平台仍只按任务编号查。"""
+    app, _, _, actors, orgs, _ = installation
+    insurer, lead = clients["insurer-a"], clients["lead-a"]
+    work = "/api/work"
+    set_prices(app, clients["admin"], orgs, actors["field-a"]["id"])
+    tail = uuid4().hex[:8]
+    task_id = published_task(app, clients, orgs, tail, name="虚构搜索伤员钱一", instructions="虚构搜索要求")
+
+    # 案件内部编号模糊命中
+    by_case = insurer.get(work + "/tasks", params={"number": "R4-" + tail[:4]})
+    assert by_case.status_code == 200
+    assert task_id in [row["id"] for row in by_case.json()]
+
+    # 伤员姓名：全名与片段都命中，行上带全名；总数头随筛选变化
+    by_name = insurer.get(work + "/tasks", params={"number": "虚构搜索伤员钱一"})
+    assert by_name.headers["X-Total-Count"] == "1"
+    assert [row["id"] for row in by_name.json()] == [task_id]
+    assert by_name.json()[0]["injured_name"] == "虚构搜索伤员钱一"
+    assert task_id in [row["id"] for row in insurer.get(
+        work + "/tasks", params={"number": "搜索伤员"}).json()]
+
+    # 主管只按任务编号查：同一案件编号查不到这条任务（范围边界）
+    lead_rows = lead.get(work + "/tasks", params={"number": "R4-" + tail[:4]}).json()
+    assert all(row["id"] != task_id for row in lead_rows)
+
+    # 姓名解密比对留痕：动作相同，scope 区分为 insurer_search
+    events = clients["audit"].get("/api/identity/audit", params={
+        "action": "task.list_names", "actor_id": str(actors["insurer-a"]["id"])}).json()
+    assert any(event["details"].get("scope") == "insurer_search" for event in events)
+
+    # 解密保护不可用时，搜索整体 503，不返回半截结果
+    working, app.state.fields = app.state.fields, FieldCrypto(TestKeyProvider())
+    try:
+        broken = insurer.get(work + "/tasks", params={"number": "搜索伤员"})
+        assert broken.status_code == 503
+    finally:
+        app.state.fields = working
