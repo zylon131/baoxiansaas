@@ -464,7 +464,10 @@ button:disabled { cursor: not-allowed; opacity: 0.56; }
   cursor: pointer;
 }
 .quick-chip:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
-.quick-chip--active { background: var(--primary); color: #fff; border-color: var(--primary); }
+/* 激活态必须压过 :hover（否则鼠标停在选中项上时，实心蓝会被悬停浅蓝盖掉，看不出选中） */
+.quick-chip--active, .quick-chip--active:hover {
+  background: var(--primary); color: #fff; border-color: var(--primary);
+}
 
 /* ─── Definition Grid inside Drawers ─── */
 .info-grid {

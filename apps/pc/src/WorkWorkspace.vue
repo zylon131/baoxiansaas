@@ -184,10 +184,16 @@ function resetFilters() {
   resetTaskSearch()
 }
 
+// SLA 快捷键：记录点击时写入的截止时间，日期被手动改动后高亮自动取消，避免快捷键“说谎”。
+const slaHours = ref<number>()
+const slaStamp = ref('')
+
 function setSlaHours(hours: number) {
   const target = new Date(Date.now() + hours * 3600_000)
   const local = new Date(target.getTime() - target.getTimezoneOffset() * 60000)
   draftForm.value.due_at = local.toISOString().slice(0, 16)
+  slaHours.value = hours
+  slaStamp.value = draftForm.value.due_at
 }
 
 function notBeforeToday(date: Date) {
@@ -1409,10 +1415,10 @@ onBeforeUnmount(() => stopAutoUpdate?.())
         <ElFormItem label="要求截止时间（SLA）" prop="due_at" required>
           <div style="width: 100%; display: grid; gap: 8px;">
             <div class="chip-row">
-              <button type="button" class="quick-chip" @click="setSlaHours(24)">24 小时加急</button>
-              <button type="button" class="quick-chip" @click="setSlaHours(48)">48 小时标准</button>
-              <button type="button" class="quick-chip" @click="setSlaHours(72)">72 小时常规</button>
-              <button type="button" class="quick-chip" @click="setSlaHours(168)">7 天内</button>
+              <button type="button" class="quick-chip" :class="{ 'quick-chip--active': slaHours === 24 && draftForm.due_at === slaStamp }" @click="setSlaHours(24)">24 小时加急</button>
+              <button type="button" class="quick-chip" :class="{ 'quick-chip--active': slaHours === 48 && draftForm.due_at === slaStamp }" @click="setSlaHours(48)">48 小时标准</button>
+              <button type="button" class="quick-chip" :class="{ 'quick-chip--active': slaHours === 72 && draftForm.due_at === slaStamp }" @click="setSlaHours(72)">72 小时常规</button>
+              <button type="button" class="quick-chip" :class="{ 'quick-chip--active': slaHours === 168 && draftForm.due_at === slaStamp }" @click="setSlaHours(168)">7 天内</button>
             </div>
             <LazyDatePicker
               v-model="draftForm.due_at"
