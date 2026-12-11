@@ -188,6 +188,20 @@ function resetFilters() {
 const slaHours = ref<number>()
 const slaStamp = ref('')
 
+// 调查要求快捷模板：通用医疗资料清单，全部为通用写法，不含伤员姓名等身份信息。
+const instructionPresets = [
+  { label: '病历全套', text: '请核实并复印：入院记录、手术记录、出院小结、影像报告（CT/MRI/DR）、费用清单及病历首页，复印件加盖医院病案管理专用章。' },
+  { label: '影像资料', text: '请取得本次事故相关影像报告及影像资料（CT/MRI/DR），重点核对受伤部位与事故经过是否一致。' },
+  { label: '住院核实', text: '请实地核实伤员住院情况：是否在院、床位号、主管医师及预计出院时间，并记录科室联系方式。' },
+  { label: '费用清单', text: '请打印住院费用清单及每日费用明细，加盖医院收费专用章。' },
+  { label: '出院材料', text: '请取得出院小结、诊断证明书及病历复印件（加盖医院印章），并确认实际出院日期。' },
+]
+
+function applyInstructionPreset(text: string) {
+  const current = draftForm.value.instructions?.trim() ?? ''
+  draftForm.value.instructions = current ? `${current}；${text}` : text
+}
+
 function setSlaHours(hours: number) {
   const target = new Date(Date.now() + hours * 3600_000)
   const local = new Date(target.getTime() - target.getTimezoneOffset() * 60000)
@@ -1442,14 +1456,27 @@ onBeforeUnmount(() => stopAutoUpdate?.())
         </div>
 
         <ElFormItem label="具体调查要求" prop="instructions" required>
-          <ElInput
-            v-model="draftForm.instructions"
-            type="textarea"
-            :rows="3"
-            maxlength="2000"
-            placeholder="请明确需核查的医疗资料清单（如入院记录、影像报告、手术记录、费用清单等）"
-          />
-          <p class="field-hint">调查公司的派单主管能看到这项要求，请勿填写伤员姓名、证件号等身份信息。</p>
+          <div style="width: 100%; display: grid; gap: 8px;">
+            <div class="chip-row preset-row">
+              <button
+                v-for="preset in instructionPresets"
+                :key="preset.label"
+                type="button"
+                class="quick-chip"
+                @click="applyInstructionPreset(preset.text)"
+              >
+                {{ preset.label }}
+              </button>
+            </div>
+            <ElInput
+              v-model="draftForm.instructions"
+              type="textarea"
+              :rows="3"
+              maxlength="2000"
+              placeholder="请明确需核查的医疗资料清单（如入院记录、影像报告、手术记录、费用清单等），或点上方快捷模板"
+            />
+            <p class="field-hint">调查公司的派单主管能看到这项要求，请勿填写伤员姓名、证件号等身份信息。</p>
+          </div>
         </ElFormItem>
 
         <ElFormItem label="保险公司内部备注（选填，调查侧不可见）">
