@@ -116,7 +116,8 @@ onMounted(load)
       <FeeWorkspace v-else :actor="actor" />
     </main>
 
-    <VanTabbar v-model="page" fixed safe-area-inset-bottom :border="true" style="max-width: 540px; left: 50%; transform: translateX(-50%);">
+    <!-- 待办角标跟随信任蓝（V3.0 设计规范：角标不做警示红，异常只用珊瑚色胶囊表达） -->
+    <VanTabbar v-model="page" fixed safe-area-inset-bottom :border="true" style="max-width: 540px; left: 50%; transform: translateX(-50%); --van-badge-background: var(--primary);">
       <VanTabbarItem name="tasks" :badge="taskCount > 0 ? taskCount : undefined">
         <template #icon>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

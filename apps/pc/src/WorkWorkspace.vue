@@ -746,7 +746,10 @@ onBeforeUnmount(() => stopAutoUpdate?.())
       <!-- Role-specific KPI Summary Strip：数字来自统计接口，点击后按对应口径筛选列表 -->
       <div class="kpi-grid">
         <button type="button" class="kpi-card kpi-card--clickable" :class="{ 'kpi-card--active': kpiMode === 'all' && !statusFilter }" @click="selectKpi('all')">
-          <span class="kpi-label">{{ platform ? '全平台已发布任务' : '全部任务' }}</span>
+          <span class="kpi-label">
+            <span class="kpi-icon kpi-icon--blue" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>
+            {{ platform ? '全平台已发布任务' : '全部任务' }}
+          </span>
           <span class="kpi-value">{{ stats?.total ?? 0 }}</span>
           <span class="kpi-sub">点击查看全部记录</span>
         </button>
@@ -758,7 +761,10 @@ onBeforeUnmount(() => stopAutoUpdate?.())
           :class="{ 'kpi-card--active': kpiMode === 'focus' }"
           @click="selectKpi('focus')"
         >
-          <span class="kpi-label">待我审核 <span v-if="stats?.pending_review" class="status-pill" data-status="pending_review">需处理</span></span>
+          <span class="kpi-label">
+            <span class="kpi-icon kpi-icon--amber" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></span>
+            待我审核 <span v-if="stats?.pending_review" class="status-pill" data-status="pending_review">需处理</span>
+          </span>
           <span class="kpi-value kpi-value--warning">{{ stats?.pending_review ?? 0 }}</span>
           <span class="kpi-sub">已提交报告，等待审核计费</span>
         </button>
@@ -770,7 +776,10 @@ onBeforeUnmount(() => stopAutoUpdate?.())
           :class="{ 'kpi-card--active': kpiMode === 'focus' }"
           @click="selectKpi('focus')"
         >
-          <span class="kpi-label">待派单 <span v-if="stats?.pending_dispatch" class="status-pill" data-status="pending_dispatch">待指派</span></span>
+          <span class="kpi-label">
+            <span class="kpi-icon kpi-icon--amber" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg></span>
+            待派单 <span v-if="stats?.pending_dispatch" class="status-pill" data-status="pending_dispatch">待指派</span>
+          </span>
           <span class="kpi-value kpi-value--warning">{{ stats?.pending_dispatch ?? 0 }}</span>
           <span class="kpi-sub">保险公司已委托，等待分配调查员</span>
         </button>
@@ -782,7 +791,10 @@ onBeforeUnmount(() => stopAutoUpdate?.())
           :class="{ 'kpi-card--active': kpiMode === 'focus' }"
           @click="selectKpi('focus')"
         >
-          <span class="kpi-label">在途执行中</span>
+          <span class="kpi-label">
+            <span class="kpi-icon kpi-icon--blue" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg></span>
+            在途执行中
+          </span>
           <span class="kpi-value kpi-value--primary">{{ stats?.active ?? 0 }}</span>
           <span class="kpi-sub">含待派单、调查中、待审核与重查</span>
         </button>
@@ -793,7 +805,13 @@ onBeforeUnmount(() => stopAutoUpdate?.())
           :class="{ 'kpi-card--active': kpiMode === (platform ? 'overdue' : 'active') }"
           @click="selectKpi(platform ? 'overdue' : 'active')"
         >
-          <span class="kpi-label">{{ supervisor ? '调查进行中' : insurer ? '在途 / 草稿' : '已超期预警' }}</span>
+          <span class="kpi-label">
+            <span class="kpi-icon" :class="platform ? 'kpi-icon--coral' : 'kpi-icon--blue'" aria-hidden="true">
+              <svg v-if="platform" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 1.8 20.2a1.2 1.2 0 0 0 1 1.8h18.4a1.2 1.2 0 0 0 1-1.8z"/><path d="M12 9v5"/><path d="M12 17.5h.01"/></svg>
+              <svg v-else width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+            </span>
+            {{ supervisor ? '调查进行中' : insurer ? '在途 / 草稿' : '已超期预警' }}
+          </span>
           <span class="kpi-value" :class="platform && stats?.overdue ? 'kpi-value--danger' : 'kpi-value--primary'">
             {{ supervisor ? stats?.in_progress ?? 0 : insurer ? (stats?.active ?? 0) - (stats?.pending_review ?? 0) : stats?.overdue ?? 0 }}
           </span>
@@ -806,7 +824,10 @@ onBeforeUnmount(() => stopAutoUpdate?.())
           :class="{ 'kpi-card--active': kpiMode === 'done' }"
           @click="selectKpi('done')"
         >
-          <span class="kpi-label">{{ supervisor ? '驳回待重查' : '已完成计费' }}</span>
+          <span class="kpi-label">
+            <span class="kpi-icon" :class="supervisor ? 'kpi-icon--coral' : 'kpi-icon--green'" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></span>
+            {{ supervisor ? '驳回待重查' : '已完成计费' }}
+          </span>
           <span class="kpi-value" :class="supervisor && stats?.rework ? 'kpi-value--danger' : 'kpi-value--success'">
             {{ supervisor ? stats?.rework ?? 0 : stats?.completed ?? 0 }}
           </span>

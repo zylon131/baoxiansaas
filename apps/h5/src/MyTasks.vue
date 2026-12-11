@@ -27,6 +27,9 @@ let previousStats: Stats | undefined
 let stopAutoUpdate: (() => void) | undefined
 
 const hospitalName = (id?: string) => hospitals.value.find(item => item.id === id)?.name ?? '待确认医院'
+// formatDateTime 统一给 "YYYY-MM-DD HH:mm"，色带上拆成日期大字 + 时间小字。
+const dueDay = (iso: string) => formatDateTime(iso).slice(5, 10)
+const dueTime = (iso: string) => formatDateTime(iso).slice(11, 16)
 const overdueCount = computed(() => tasks.value.filter(t => t.overdue).length)
 const sortedTasks = computed(() => sortTasks(tasks.value))
 const todoCount = computed(() => tasks.value.filter(t => t.status !== 'pending_review').length)
@@ -221,27 +224,37 @@ onBeforeUnmount(() => stopAutoUpdate?.())
           :class="{ 'mobile-task-card--highlight': task.id === highlightId }"
           @click="openDetail(task.id)"
         >
-          <div class="mobile-task-top">
-            <span class="mobile-task-hospital">{{ hospitalName(task.hospital_id) }}</span>
-            <span class="status-pill" :data-status="task.status">{{ taskStatuses[task.status] }}</span>
+          <!-- 顶部状态色带：超期显珊瑚色，先办哪单一眼可见 -->
+          <div class="task-cover" :class="{ 'task-cover--over': task.overdue }">
+            <div class="task-cover__date">
+              <b class="tabular">{{ dueDay(task.due_at) }}</b>
+              <span>{{ dueTime(task.due_at) }} 前截止</span>
+            </div>
+            <div class="task-cover__tags">
+              <span v-if="task.overdue" class="status-pill" data-status="rework">已超期</span>
+              <span class="status-pill" :data-status="task.status">{{ taskStatuses[task.status] }}</span>
+            </div>
           </div>
 
-          <!-- 伤员全名：列表里都是派给本人的在途任务，直接显示，便于同一家医院的多单分辨。 -->
-          <div v-if="task.injured_name" class="mobile-task-person">伤员：{{ task.injured_name }}</div>
+          <div class="mobile-task-body">
+            <div class="mobile-task-top">
+              <span class="mobile-task-hospital">{{ hospitalName(task.hospital_id) }}</span>
+            </div>
 
-          <div class="mobile-task-meta">
-            <VanTag type="primary" plain>{{ taskTypes[task.task_type] }}</VanTag>
-            <span class="tabular" :class="task.overdue ? 'text-danger' : ''">
-              截止：{{ formatDateTime(task.due_at) }}
-            </span>
-            <span v-if="task.overdue" class="overdue-badge" style="margin-left: 0;">已超期</span>
-          </div>
+            <!-- 伤员全名：列表里都是派给本人的在途任务，直接显示，便于同一家医院的多单分辨。 -->
+            <div v-if="task.injured_name" class="mobile-task-person">伤员：{{ task.injured_name }}</div>
 
-          <div style="display: flex; align-items: center; justify-content: space-between; padding-top: 6px; border-top: 1px solid var(--border); font-size: 12px;">
-            <span class="mono muted">{{ shortTaskNumber(task.task_number) }}</span>
-            <span style="color: var(--primary); font-weight: 500;">
-              {{ task.status === 'in_progress' ? '去上传报告 ›' : task.status === 'rework' ? '去处理驳回 ›' : '查看详情 ›' }}
-            </span>
+            <div class="mobile-task-meta">
+              <VanTag type="primary" plain>{{ taskTypes[task.task_type] }}</VanTag>
+            </div>
+
+            <div class="mobile-task-foot">
+              <span class="mono muted">{{ shortTaskNumber(task.task_number) }}</span>
+              <span class="mobile-task-go">
+                {{ task.status === 'in_progress' ? '去上传报告' : task.status === 'rework' ? '去处理驳回' : '查看详情' }}
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg>
+              </span>
+            </div>
           </div>
         </button>
       </div>
@@ -266,6 +279,15 @@ onBeforeUnmount(() => stopAutoUpdate?.())
 @keyframes card-flash {
   0% { background: var(--primary-soft); }
   100% { background: var(--surface); }
+}
+.task-cover__tags { display: grid; gap: 6px; justify-items: end; }
+.mobile-task-foot {
+  display: flex; align-items: center; justify-content: space-between;
+  padding-top: 10px; border-top: 1px solid var(--border); font-size: 12px;
+}
+.mobile-task-go {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 44px;
+  color: var(--primary); font-weight: 700; font-size: 14px;
 }
 .mobile-detail-hero {
   padding: 14px; border-radius: 10px;
