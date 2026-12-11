@@ -2,7 +2,15 @@
 
 这里按版本记录实际执行的测试。当前操作见 [两侧体验指南](MVP-USER-TEST.md)，真实数据试点的待验项见 [W5 集成验收](W5-acceptance.md)。
 
-## 当前版本 · 审计修复第五轮（伤员列表全名、页面水印）· 2026-12-03 发布，2026-12-04 冒烟
+## 当前版本 · 界面重塑第一批（信任蓝门面）· 2026-12-11 发布
+
+- 版本 `a3fc6349e796`（`main`，已推送）。纯前端改动：`DESIGN.md` V3.0、`style.css` 令牌全换、登录页保障卡加插画、PC 侧栏与 KPI 卡彩色图标底、H5 任务卡状态色带。后端零改动、无迁移、无配置变更。本机 `vue-tsc`、Vitest 19 例、双端构建通过；新门面走查 PC 3 节、H5 2 节，五轮回归 PC 56 节、H5 16 节零失败。
+- 发布包 `restyle-facade-a3fc6349e796.tar.gz`（425184 字节，SHA-256 `8ce0efd1ec79aa6e303a3866e703b6a3b06bfe0828590ef1d88898e6d6a68f08`）校验后上传。**只重建 `gateway`**：api/seed/migrate 在覆盖文件里仍钉 `0e6dcbf0f158` 镜像（compose 无配置变化即不重建），`api` 容器保持原样运行（Up 7 days，零重启）；离线构建前 `nginx -t` 通过。
+- 发布后核验：gateway `BUILD_SHA` = `a3fc6349e796`、api `BUILD_SHA` 仍为 `0e6dcbf0f158`；网关容器内 PC 与 H5 资源均含新主色 `2563eb`；健康接口、PC、H5 与全部脚本样式资源返回 200；库仍 `0009`；宿主机基线（排除重建的 gateway）前后一致，database/parser 零重启。
+- 本机经公网 HTTPS（测试 CA）核验：健康接口 200；PC 3 个资源、H5 2 个资源全部 200，主脚本与主样式都含信任蓝令牌。本轮为纯样式替换，行为由本机走查覆盖，未做写数据的全链路冒烟。
+- 回退方式：把 `releases/a3fc6349e796/compose.demo.executive-ui.before.yaml` 恢复为第六份配置，`up -d --no-deps --no-build --pull never --wait gateway`。数据库与配置没有变化，无需数据回退。
+
+## 历史验证 · 审计修复第五轮（伤员列表全名、页面水印）· 2026-12-03 发布，2026-12-04 冒烟
 
 - 版本 `0e6dcbf0f158`（`main`；`0e6dcbf` 一个提交；已推送）。本机独立 PostgreSQL `pytest` 27 passed（原 26 + 新增 1），前端 `npm test` 19 passed（原 16 + 新增 3），类型检查与构建通过；模拟接口走查（与网关相同的内容安全策略）：本轮 PC 4 节、H5 3 节，回归前四轮 PC 52 节、H5 13 节，全部通过，无脚本错误。背景与改动见 [修复实施方案第 11 节](../proposals/AUDIT-FIX-PLAN.md)。
 - 发布前只读预检：ECS 运行 `7603705f736b`，库版本 `0009_company_rates`，可用内存 604 MiB、磁盘余 23 GB；库里 1 条案件（`123111`）。
